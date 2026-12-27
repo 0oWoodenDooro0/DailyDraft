@@ -220,6 +220,50 @@ class ReviewViewModelTest {
     }
 
     @Test
+    fun backgroundReviewCompletionClearsStaleQueuedStatusMessage() = runTest {
+        val entry = journalRepo.createEntry("Temporarily unavailable entry.", 1_000L)!!
+        aiClient.nextResult = ReviewAiResult.Failure(ReviewAiError.ServiceUnavailable)
+
+        val vm = createViewModel()
+        vm.initialize(entryId = entry.id, initialReviewId = null, requestedDepth = ReviewDepth.STANDARD)
+        runCurrent()
+
+        assertEquals(ReviewStatus.PENDING_REVIEW, vm.uiState.value.entry?.reviewStatus)
+        assertTrue(vm.uiState.value.statusMessage?.startsWith("Queued") == true)
+
+        // Simulate PendingReviewWorker completing the review in the background
+        reviewRepo.saveReview(
+            Review(
+                entryId = entry.id,
+                reviewedTextSnapshot = entry.body,
+                depth = ReviewDepth.STANDARD,
+                modelId = "gemini-3.5-flash-lite",
+                grammarBand = 6.5,
+                lexicalBand = 6.5,
+                corrections = emptyList(),
+                vocabularyUpgrades = emptyList(),
+                naturalRewrite = "Rewritten entry.",
+                dailyFocus = "Check tenses.",
+                createdAt = 2_000L,
+            ),
+        )
+        journalRepo.updateReviewStatus(
+            entryId = entry.id,
+            status = ReviewStatus.REVIEWED,
+            pendingDepth = null,
+            updatedAt = 2_000L,
+        )
+        runCurrent()
+
+        assertEquals(ReviewStatus.REVIEWED, vm.uiState.value.entry?.reviewStatus)
+        assertNotNull(vm.uiState.value.selectedReview)
+        assertNull(
+            "Stale queued banner must clear once background worker delivers the review",
+            vm.uiState.value.statusMessage,
+        )
+    }
+
+    @Test
     fun nonTransientErrorMarksFailedAndShowsErrorMessage() = runTest {
         val entry = journalRepo.createEntry("Journal entry with invalid key.", 1_000L)!!
         aiClient.nextResult = ReviewAiResult.Failure(ReviewAiError.InvalidApiKey)

@@ -246,6 +246,9 @@ class ReviewViewModel @Inject constructor(
         }
         val resolved = nextSelected?.let(::resolveIfChanged)
         _uiState.update { current ->
+            val hasNewReview = reviews.size > current.reviews.size ||
+                (nextSelected != null && nextSelected.id != current.selectedReviewId && reviews.any { it.id == nextSelected.id } && current.reviews.none { it.id == nextSelected.id })
+            val clearedStaleQueued = hasNewReview && current.statusMessage?.startsWith("Queued") == true
             current.copy(
                 reviews = reviews,
                 selectedReviewId = nextSelected?.id,
@@ -262,6 +265,8 @@ class ReviewViewModel @Inject constructor(
                 } else {
                     null
                 },
+                statusMessage = if (clearedStaleQueued) null else current.statusMessage,
+                errorMessage = if (hasNewReview) null else current.errorMessage,
                 isLoading = false,
             )
         }
