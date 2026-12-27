@@ -1,6 +1,7 @@
 package com.dailydraft.app.ui.editor
 
 import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.VocabularyItem
 import com.dailydraft.app.domain.model.WritingMilestone
 import com.dailydraft.app.domain.model.WritingMilestoneState
 
@@ -21,4 +22,6 @@ data class EditorUiState(
     val saveState: SaveState = SaveState.IDLE,
     val isLoading: Boolean = true,
     val hasUnsavedChanges: Boolean = false,
+    val dailyPromptItems: List<VocabularyItem> = emptyList(),
+    val canSwapDailyPrompt: Boolean = false,
 )

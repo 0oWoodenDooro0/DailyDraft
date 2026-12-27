@@ -67,6 +67,7 @@ import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.review.AnchorResolution
 import com.dailydraft.app.domain.review.ResolvedGrammarCorrection
+import com.dailydraft.app.domain.vocab.ExpressionNormalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -256,7 +257,7 @@ fun ReviewScreen(
                         items = selectedReview.vocabularyUpgrades.withIndex().toList(),
                         key = { (idx, upgrade) -> "vocab_${selectedReview.id}_${idx}_${upgrade.expression}" },
                     ) { (_, upgrade) ->
-                        val normalized = upgrade.expression.trim().lowercase(Locale.US)
+                        val normalized = ExpressionNormalizer.normalize(upgrade.expression)
                         VocabularyUpgradeCard(
                             upgrade = upgrade,
                             isSaved = uiState.savedUpgradeExpressions.contains(normalized),

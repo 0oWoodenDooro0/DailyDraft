@@ -7,24 +7,26 @@ import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.review.CorrectionAnchorResolver
 import com.dailydraft.app.domain.review.ReviewCoordinator
 import com.dailydraft.app.domain.review.ReviewSubmissionResult
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.review.VocabularyUpgradeSaver
+import com.dailydraft.app.domain.vocab.ExpressionNormalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
 class ReviewViewModel @Inject constructor(
     private val journalRepository: JournalRepository,
     private val reviewRepository: ReviewRepository,
+    private val vocabularyRepository: VocabularyRepository,
     private val reviewCoordinator: ReviewCoordinator,
     private val correctionAnchorResolver: CorrectionAnchorResolver,
     private val vocabularyUpgradeSaver: VocabularyUpgradeSaver,
@@ -67,6 +69,15 @@ class ReviewViewModel @Inject constructor(
         viewModelScope.launch {
             reviewRepository.observeReviewsForEntry(entryId).collect { reviews ->
                 applyReviewsUpdate(reviews)
+            }
+        }
+
+        viewModelScope.launch {
+            vocabularyRepository.observeItems().collect { items ->
+                val savedKeys = items.map { it.normalizedExpression }.toSet()
+                _uiState.update { current ->
+                    current.copy(savedUpgradeExpressions = savedKeys)
+                }
             }
         }
 
@@ -135,7 +146,7 @@ class ReviewViewModel @Inject constructor(
     fun saveVocabularyUpgrade(upgrade: VocabularyUpgrade) {
         val state = _uiState.value
         val review = state.selectedReview ?: return
-        val normalized = upgrade.expression.trim().lowercase(Locale.US)
+        val normalized = ExpressionNormalizer.normalize(upgrade.expression)
         viewModelScope.launch {
             when (
                 val result = vocabularyUpgradeSaver.saveUpgrade(

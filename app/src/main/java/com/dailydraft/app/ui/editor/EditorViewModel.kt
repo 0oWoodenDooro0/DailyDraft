@@ -2,31 +2,40 @@ package com.dailydraft.app.ui.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.WritingMilestone
 import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.text.WordCounter
+import com.dailydraft.app.domain.vocab.DailyPromptSelector
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 @HiltViewModel
 class EditorViewModel @Inject constructor(
     private val journalRepository: JournalRepository,
+    private val vocabularyRepository: VocabularyRepository,
     private val clock: Clock,
+    private val zoneId: ZoneId,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditorUiState(createdAtMillis = clock.millis()))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
+    private val swapIndex = MutableStateFlow(0)
     private val saveMutex = Mutex()
     private var debounceJob: Job? = null
     private var initialized: Boolean = false
@@ -35,6 +44,7 @@ class EditorViewModel @Inject constructor(
     fun initialize(entryId: Long?) {
         if (initialized) return
         initialized = true
+        observeDailyPrompt()
         if (entryId == null) {
             _uiState.update {
                 it.copy(
@@ -70,6 +80,35 @@ class EditorViewModel @Inject constructor(
                         entryId = null,
                         createdAtMillis = clock.millis(),
                         isLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun swapDailyPrompt() {
+        swapIndex.update { it + 1 }
+    }
+
+    private fun observeDailyPrompt() {
+        viewModelScope.launch {
+            combine(
+                vocabularyRepository.observeItems(),
+                swapIndex,
+            ) { items, currentSwap ->
+                val today = Instant.ofEpochMilli(clock.millis()).atZone(zoneId).toLocalDate()
+                val eligibleCount = items.count { it.stage != MasteryStage.MASTERED }
+                val promptItems = DailyPromptSelector.select(
+                    items = items,
+                    date = today,
+                    swapIndex = currentSwap,
+                )
+                promptItems to (eligibleCount > DailyPromptSelector.DEFAULT_PROMPT_LIMIT)
+            }.collect { (promptItems, canSwap) ->
+                _uiState.update {
+                    it.copy(
+                        dailyPromptItems = promptItems,
+                        canSwapDailyPrompt = canSwap,
                     )
                 }
             }

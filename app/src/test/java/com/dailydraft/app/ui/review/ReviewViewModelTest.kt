@@ -3,26 +3,30 @@ package com.dailydraft.app.ui.review
 import com.dailydraft.app.domain.model.ConnectionTestResult
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.GrammarCorrection
+import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.Review
 import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.ReviewAiPayload
 import com.dailydraft.app.domain.model.ReviewAiResult
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.VocabularyItem
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.review.AnchorResolution
 import com.dailydraft.app.domain.review.CorrectionAnchorResolver
 import com.dailydraft.app.domain.review.DegradedAnchorCause
 import com.dailydraft.app.domain.review.DegradedEventLogger
-import com.dailydraft.app.domain.review.NoOpReviewSubmittedHook
 import com.dailydraft.app.domain.review.PendingReviewScheduler
 import com.dailydraft.app.domain.review.ReviewAiClient
 import com.dailydraft.app.domain.review.ReviewCoordinator
+import com.dailydraft.app.domain.review.ReviewSubmittedHook
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.review.VocabularyUpgradeSaver
 import com.dailydraft.app.domain.text.WordCounter
+import com.dailydraft.app.domain.vocab.ExpressionNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +58,7 @@ class ReviewViewModelTest {
 
     private lateinit var journalRepo: FakeJournalRepository
     private lateinit var reviewRepo: FakeReviewRepository
+    private lateinit var vocabRepo: FakeVocabularyRepository
     private lateinit var aiClient: FakeReviewAiClient
     private lateinit var scheduler: RecordingScheduler
     private lateinit var degradedLogs: MutableList<String>
@@ -66,6 +71,7 @@ class ReviewViewModelTest {
         Dispatchers.setMain(testDispatcher)
         journalRepo = FakeJournalRepository()
         reviewRepo = FakeReviewRepository()
+        vocabRepo = FakeVocabularyRepository()
         aiClient = FakeReviewAiClient()
         scheduler = RecordingScheduler()
         degradedLogs = mutableListOf()
@@ -78,7 +84,7 @@ class ReviewViewModelTest {
             reviewRepository = reviewRepo,
             reviewAiClient = aiClient,
             pendingReviewScheduler = scheduler,
-            reviewSubmittedHook = NoOpReviewSubmittedHook(),
+            reviewSubmittedHook = ReviewSubmittedHook { _, _, _ -> },
             clock = fixedClock,
         )
     }
@@ -91,6 +97,7 @@ class ReviewViewModelTest {
     private fun createViewModel() = ReviewViewModel(
         journalRepository = journalRepo,
         reviewRepository = reviewRepo,
+        vocabularyRepository = vocabRepo,
         reviewCoordinator = coordinator,
         correctionAnchorResolver = anchorResolver,
         vocabularyUpgradeSaver = vocabSaver,
@@ -267,6 +274,23 @@ class ReviewViewModelTest {
         assertEquals("Expression cannot be blank.", vm.uiState.value.errorMessage)
     }
 
+    @Test
+    fun prePopulatesSavedUpgradeExpressionsFromVocabularyRepository() = runTest {
+        val entry = journalRepo.createEntry("I took a calm moment.", 1_000L)!!
+        vocabRepo.saveUpgrade(
+            upgrade = VocabularyUpgrade("Calm   Moment", "Peaceful pause.", "I enjoyed a calm moment."),
+            sourceEntryId = entry.id,
+            sourceReviewId = null,
+            createdAt = 1_500L,
+        )
+
+        val vm = createViewModel()
+        vm.initialize(entryId = entry.id, initialReviewId = null, requestedDepth = null)
+        runCurrent()
+
+        assertTrue(vm.uiState.value.savedUpgradeExpressions.contains("calm moment"))
+    }
+
     private fun samplePayload(modelId: String): ReviewAiPayload = ReviewAiPayload(
         modelId = modelId,
         grammarBand = 7.0,
@@ -397,5 +421,64 @@ class ReviewViewModelTest {
         override suspend fun deleteEntry(entryId: Long) {
             entries.value = entries.value.filterNot { it.id == entryId }
         }
+    }
+
+    private class FakeVocabularyRepository : VocabularyRepository {
+        private var nextId = 1L
+        private val items = MutableStateFlow<List<VocabularyItem>>(emptyList())
+
+        override fun observeItems(stage: MasteryStage?): Flow<List<VocabularyItem>> =
+            items.map { list -> if (stage == null) list else list.filter { it.stage == stage } }
+
+        override suspend fun getAllItems(): List<VocabularyItem> = items.value
+
+        override suspend fun getItem(id: Long): VocabularyItem? =
+            items.value.firstOrNull { it.id == id }
+
+        override suspend fun getItemByNormalizedExpression(expression: String): VocabularyItem? {
+            val normalized = ExpressionNormalizer.normalize(expression)
+            return items.value.firstOrNull { it.normalizedExpression == normalized }
+        }
+
+        override suspend fun saveUpgrade(
+            upgrade: VocabularyUpgrade,
+            sourceEntryId: Long?,
+            sourceReviewId: Long?,
+            createdAt: Long,
+        ): VocabularySaveResult {
+            val normalized = ExpressionNormalizer.normalize(upgrade.expression)
+            if (normalized.isEmpty()) return VocabularySaveResult.Failed("Expression cannot be blank.")
+            val existing = items.value.firstOrNull { it.normalizedExpression == normalized }
+            if (existing != null) return VocabularySaveResult.AlreadySaved(existing.id)
+            val created = VocabularyItem(
+                id = nextId++,
+                expression = ExpressionNormalizer.display(upgrade.expression),
+                normalizedExpression = normalized,
+                explanation = upgrade.explanation,
+                exampleSentence = upgrade.exampleSentence,
+                sourceEntryId = sourceEntryId,
+                sourceReviewId = sourceReviewId,
+                stage = MasteryStage.NEW,
+                practiceCount = 0,
+                lastPracticedAt = null,
+                createdAt = createdAt,
+            )
+            items.value = listOf(created) + items.value
+            return VocabularySaveResult.Saved(created.id)
+        }
+
+        override suspend fun updateStage(id: Long, stage: MasteryStage) {
+            items.value = items.value.map { if (it.id == id) it.copy(stage = stage) else it }
+        }
+
+        override suspend fun deleteItem(id: Long) {
+            items.value = items.value.filterNot { it.id == id }
+        }
+
+        override suspend fun recordUsageIfFirstForEntry(
+            vocabItemId: Long,
+            entryId: Long,
+            detectedAt: Long,
+        ): Boolean = false
     }
 }

@@ -1,10 +1,16 @@
 package com.dailydraft.app.ui.editor
 
 import com.dailydraft.app.domain.model.DiaryEntry
+import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.VocabularyItem
+import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.text.WordCounter
+import com.dailydraft.app.domain.vocab.ExpressionNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,13 +39,16 @@ class EditorViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
     private val fixedInstant = Instant.parse("2026-12-27T09:00:00Z")
-    private val fixedClock = Clock.fixed(fixedInstant, ZoneId.of("UTC"))
+    private val fixedZone = ZoneId.of("UTC")
+    private val fixedClock = Clock.fixed(fixedInstant, fixedZone)
     private lateinit var fakeRepository: FakeJournalRepository
+    private lateinit var fakeVocabRepository: FakeVocabularyRepository
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         fakeRepository = FakeJournalRepository()
+        fakeVocabRepository = FakeVocabularyRepository()
     }
 
     @After
@@ -47,9 +56,16 @@ class EditorViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private fun createViewModel() = EditorViewModel(
+        journalRepository = fakeRepository,
+        vocabularyRepository = fakeVocabRepository,
+        clock = fixedClock,
+        zoneId = fixedZone,
+    )
+
     @Test
     fun debouncedAutoSavePersistsAfterDelayAndUpdatesWordCountAndMilestone() = runTest {
-        val viewModel = EditorViewModel(fakeRepository, fixedClock)
+        val viewModel = createViewModel()
         viewModel.initialize(null)
         runCurrent()
 
@@ -75,7 +91,7 @@ class EditorViewModelTest {
 
     @Test
     fun blankAndWhitespaceDraftsAreNeverPersistedEvenOnFlush() = runTest {
-        val viewModel = EditorViewModel(fakeRepository, fixedClock)
+        val viewModel = createViewModel()
         viewModel.initialize(null)
         runCurrent()
 
@@ -92,7 +108,7 @@ class EditorViewModelTest {
 
     @Test
     fun flushPendingSavePersistsImmediatelyWithoutWaitingForDebounce() = runTest {
-        val viewModel = EditorViewModel(fakeRepository, fixedClock)
+        val viewModel = createViewModel()
         viewModel.initialize(null)
         runCurrent()
 
@@ -113,7 +129,7 @@ class EditorViewModelTest {
         val existing = fakeRepository.createEntry("Existing diary body.", fixedInstant.toEpochMilli() - 60_000L)!!
         fakeRepository.saveCalls = 0
 
-        val viewModel = EditorViewModel(fakeRepository, fixedClock)
+        val viewModel = createViewModel()
         viewModel.initialize(existing.id)
         runCurrent()
 
@@ -128,7 +144,7 @@ class EditorViewModelTest {
 
     @Test
     fun rapidFlushAndDebounceDoNotCreateDuplicateEntries() = runTest {
-        val viewModel = EditorViewModel(fakeRepository, fixedClock)
+        val viewModel = createViewModel()
         viewModel.initialize(null)
         runCurrent()
 
@@ -143,6 +159,84 @@ class EditorViewModelTest {
         assertEquals(firstId, secondId)
         assertEquals(1, fakeRepository.entries.value.size)
         assertEquals("First sentence. Second sentence.", fakeRepository.entries.value.single().body)
+    }
+
+    @Test
+    fun dailyVocabularyPromptHidesWhenEmptyAndExcludesMasteredItems() = runTest {
+        val viewModel = createViewModel()
+        viewModel.initialize(null)
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.dailyPromptItems.isEmpty())
+        assertFalse(viewModel.uiState.value.canSwapDailyPrompt)
+
+        fakeVocabRepository.seed(
+            VocabularyItem(1L, "resilient", "resilient", "Able to recover.", "Stay resilient.", stage = MasteryStage.NEW, createdAt = 1L),
+            VocabularyItem(2L, "prudent", "prudent", "Showing care.", "A prudent choice.", stage = MasteryStage.MASTERED, createdAt = 2L),
+        )
+        runCurrent()
+
+        assertEquals(listOf("resilient"), viewModel.uiState.value.dailyPromptItems.map { it.expression })
+        assertFalse(viewModel.uiState.value.canSwapDailyPrompt)
+    }
+
+    @Test
+    fun swapDailyPromptRotatesThroughMoreThanThreeEligibleItems() = runTest {
+        fakeVocabRepository.seed(
+            *(1L..6L).map { id ->
+                VocabularyItem(
+                    id = id,
+                    expression = "word $id",
+                    normalizedExpression = "word $id",
+                    explanation = "Meaning $id",
+                    exampleSentence = "Sentence $id.",
+                    stage = MasteryStage.NEW,
+                    createdAt = id * 1_000L,
+                )
+            }.toTypedArray(),
+        )
+
+        val viewModel = createViewModel()
+        viewModel.initialize(null)
+        runCurrent()
+
+        val initial = viewModel.uiState.value.dailyPromptItems.map { it.id }
+        assertEquals(3, initial.size)
+        assertTrue(viewModel.uiState.value.canSwapDailyPrompt)
+
+        viewModel.swapDailyPrompt()
+        runCurrent()
+
+        val swapped = viewModel.uiState.value.dailyPromptItems.map { it.id }
+        assertEquals(3, swapped.size)
+        assertTrue(initial.intersect(swapped.toSet()).isEmpty())
+    }
+
+    private class FakeVocabularyRepository : VocabularyRepository {
+        private val items = MutableStateFlow<List<VocabularyItem>>(emptyList())
+
+        fun seed(vararg seeded: VocabularyItem) {
+            items.value = seeded.toList()
+        }
+
+        override fun observeItems(stage: MasteryStage?): Flow<List<VocabularyItem>> =
+            items.map { list -> if (stage == null) list else list.filter { it.stage == stage } }
+
+        override suspend fun getAllItems(): List<VocabularyItem> = items.value
+        override suspend fun getItem(id: Long): VocabularyItem? = items.value.firstOrNull { it.id == id }
+        override suspend fun getItemByNormalizedExpression(expression: String): VocabularyItem? =
+            items.value.firstOrNull { it.normalizedExpression == ExpressionNormalizer.normalize(expression) }
+
+        override suspend fun saveUpgrade(
+            upgrade: VocabularyUpgrade,
+            sourceEntryId: Long?,
+            sourceReviewId: Long?,
+            createdAt: Long,
+        ): VocabularySaveResult = VocabularySaveResult.Failed("Not used in editor test.")
+
+        override suspend fun updateStage(id: Long, stage: MasteryStage) = Unit
+        override suspend fun deleteItem(id: Long) = Unit
+        override suspend fun recordUsageIfFirstForEntry(vocabItemId: Long, entryId: Long, detectedAt: Long): Boolean = false
     }
 
     private class FakeJournalRepository : JournalRepository {

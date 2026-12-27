@@ -20,10 +20,10 @@ import com.dailydraft.app.domain.model.ReviewAiPayload
 import com.dailydraft.app.domain.model.ReviewAiResult
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
-import com.dailydraft.app.domain.review.NoOpReviewSubmittedHook
 import com.dailydraft.app.domain.review.PendingReviewScheduler
 import com.dailydraft.app.domain.review.ReviewAiClient
 import com.dailydraft.app.domain.review.ReviewCoordinator
+import com.dailydraft.app.domain.review.ReviewSubmittedHook
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,7 +64,7 @@ class PendingReviewWorkerTest {
             reviewRepository = reviewRepository,
             reviewAiClient = aiClient,
             pendingReviewScheduler = scheduler,
-            reviewSubmittedHook = NoOpReviewSubmittedHook(),
+            reviewSubmittedHook = ReviewSubmittedHook { _, _, _ -> },
             clock = fixedClock,
         )
     }

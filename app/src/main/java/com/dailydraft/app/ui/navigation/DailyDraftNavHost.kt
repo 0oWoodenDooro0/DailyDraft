@@ -26,7 +26,7 @@ import com.dailydraft.app.ui.editor.EditorRoute
 import com.dailydraft.app.ui.journal.JournalRoute
 import com.dailydraft.app.ui.review.ReviewRoute
 import com.dailydraft.app.ui.settings.SettingsRoute
-import com.dailydraft.app.ui.vocab.VocabPlaceholderScreen
+import com.dailydraft.app.ui.vocab.VocabRoute
 
 private data class TopLevelDestination(
     val route: Route,
@@ -89,7 +89,11 @@ fun DailyDraftNavHost(
                 )
             }
             composable<Route.Vocab> {
-                VocabPlaceholderScreen()
+                VocabRoute(
+                    onOpenSourceEntry = { entryId ->
+                        navController.navigate(Route.Editor(entryId = entryId))
+                    },
+                )
             }
             composable<Route.Settings> {
                 SettingsRoute()
