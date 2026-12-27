@@ -24,7 +24,7 @@ import androidx.navigation.toRoute
 import com.dailydraft.app.ui.editor.EditorRoute
 import com.dailydraft.app.ui.journal.JournalRoute
 import com.dailydraft.app.ui.review.ReviewPlaceholderScreen
-import com.dailydraft.app.ui.settings.SettingsPlaceholderScreen
+import com.dailydraft.app.ui.settings.SettingsRoute
 import com.dailydraft.app.ui.vocab.VocabPlaceholderScreen
 
 private data class TopLevelDestination(
@@ -90,7 +90,7 @@ fun DailyDraftNavHost(
                 VocabPlaceholderScreen()
             }
             composable<Route.Settings> {
-                SettingsPlaceholderScreen()
+                SettingsRoute()
             }
             composable<Route.Editor> { entry ->
                 val route = entry.toRoute<Route.Editor>()
