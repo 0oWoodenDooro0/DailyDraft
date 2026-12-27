@@ -1,0 +1,30 @@
+package com.dailydraft.app.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.dailydraft.app.data.local.entity.ReviewEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ReviewDao {
+
+    @Query("SELECT * FROM reviews WHERE entry_id = :entryId ORDER BY created_at DESC, id DESC")
+    fun observeReviewsForEntry(entryId: Long): Flow<List<ReviewEntity>>
+
+    @Query("SELECT * FROM reviews WHERE entry_id = :entryId ORDER BY created_at DESC, id DESC")
+    suspend fun getReviewsForEntry(entryId: Long): List<ReviewEntity>
+
+    @Query("SELECT * FROM reviews WHERE id = :reviewId")
+    suspend fun getReviewById(reviewId: Long): ReviewEntity?
+
+    @Query("SELECT * FROM reviews WHERE entry_id = :entryId ORDER BY created_at DESC, id DESC LIMIT 1")
+    suspend fun getLatestReviewForEntry(entryId: Long): ReviewEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertReview(review: ReviewEntity): Long
+
+    @Query("DELETE FROM reviews WHERE id = :reviewId")
+    suspend fun deleteReviewById(reviewId: Long)
+}

@@ -6,3 +6,16 @@
 - **Triage labels**: Canonical state roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) + category labels (`bug`, `enhancement`). See `docs/agents/triage-labels.md`.
 - **Domain docs**: Single-context layout (`GLOSSARY.md` / `docs/adr/`). See `docs/agents/domain.md`.
 - **Review standards**: Hard Violations & review rules for `$code-review`. See `CODING_STANDARDS.md`.
+
+## Verification
+
+Always set JDK 21 and Android SDK before running Gradle locally:
+
+```bash
+export JAVA_HOME=/home/user/.jdks/temurin-21.0.9
+export PATH="$JAVA_HOME/bin:$PATH"
+export ANDROID_HOME=/home/user/Android/Sdk
+```
+
+- **Targeted unit tests**: `./gradlew testDebugUnitTest --tests "com.dailydraft.app.domain.*"`
+- **Full pre-PR / CI parity**: `./gradlew testDebugUnitTest lintDebug assembleDebug`

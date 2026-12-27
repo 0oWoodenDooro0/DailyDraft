@@ -1,0 +1,275 @@
+package com.dailydraft.app.ui.editor
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dailydraft.app.domain.model.WritingMilestone
+import com.dailydraft.app.domain.model.WritingMilestoneState
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun EditorRoute(
+    entryId: Long?,
+    onBack: () -> Unit,
+    onRequestReview: (entryId: Long) -> Unit,
+    modifier: Modifier = Modifier,
+    dailyVocabularyPrompt: @Composable () -> Unit = {},
+    viewModel: EditorViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(entryId) {
+        viewModel.initialize(entryId)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushPendingSave()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushPendingSave()
+        }
+    }
+
+    EditorScreen(
+        uiState = uiState,
+        onBodyChanged = viewModel::onBodyChanged,
+        onBack = {
+            scope.launch {
+                viewModel.flushAndGetEntryId()
+                onBack()
+            }
+        },
+        onRequestReview = {
+            scope.launch {
+                val persistedId = viewModel.flushAndGetEntryId()
+                if (persistedId != null) {
+                    onRequestReview(persistedId)
+                }
+            }
+        },
+        dailyVocabularyPrompt = dailyVocabularyPrompt,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    uiState: EditorUiState,
+    onBodyChanged: (String) -> Unit,
+    onBack: () -> Unit,
+    onRequestReview: () -> Unit,
+    modifier: Modifier = Modifier,
+    dailyVocabularyPrompt: @Composable () -> Unit = {},
+) {
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())
+            .withZone(ZoneId.systemDefault())
+    }
+    val dateLabel = remember(uiState.createdAtMillis) {
+        dateFormatter.format(Instant.ofEpochMilli(uiState.createdAtMillis))
+    }
+    val canRequestReview = uiState.body.isNotBlank()
+
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        val subtitle = when (uiState.saveState) {
+                            SaveState.SAVING -> "Saving…"
+                            SaveState.SAVED -> "Saved"
+                            SaveState.IDLE -> if (uiState.hasUnsavedChanges) "Editing" else "Draft"
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onRequestReview,
+                        enabled = canRequestReview,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = "Request IELTS review",
+                        )
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            MilestoneFooterBar(
+                milestone = uiState.milestone,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            dailyVocabularyPrompt()
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = true)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                if (uiState.body.isEmpty() && !uiState.isLoading) {
+                    Text(
+                        text = "Write freely about your day…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                }
+                BasicTextField(
+                    value = uiState.body,
+                    onValueChange = onBodyChanged,
+                    modifier = Modifier.fillMaxSize(),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MilestoneFooterBar(
+    milestone: WritingMilestoneState,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val unit = if (milestone.wordCount == 1) "word" else "words"
+                Text(
+                    text = "${milestone.wordCount} $unit",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MilestoneChipLabel(
+                        label = "T1 ${WritingMilestone.TASK_1_WORDS}",
+                        reached = milestone.task1Reached,
+                    )
+                    MilestoneChipLabel(
+                        label = "T2 ${WritingMilestone.TASK_2_WORDS}",
+                        reached = milestone.task2Reached,
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { milestone.task2Progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MilestoneChipLabel(
+    label: String,
+    reached: Boolean,
+) {
+    val color = if (reached) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    }
+    Text(
+        text = if (reached) "✓ $label" else label,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+    )
+}

@@ -1,0 +1,115 @@
+package com.dailydraft.app.ui.navigation
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.dailydraft.app.ui.editor.EditorRoute
+import com.dailydraft.app.ui.journal.JournalRoute
+import com.dailydraft.app.ui.review.ReviewPlaceholderScreen
+import com.dailydraft.app.ui.settings.SettingsPlaceholderScreen
+import com.dailydraft.app.ui.vocab.VocabPlaceholderScreen
+
+private data class TopLevelDestination(
+    val route: Route,
+    val label: String,
+    val icon: ImageVector,
+)
+
+private val TopLevelDestinations = listOf(
+    TopLevelDestination(Route.Journal, "Journal", Icons.Outlined.EditNote),
+    TopLevelDestination(Route.Vocab, "Vocab", Icons.Outlined.Book),
+    TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
+)
+
+@Composable
+fun DailyDraftNavHost(
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    val showBottomBar = TopLevelDestinations.any { destination ->
+        currentDestination?.hasRoute(destination.route::class) == true
+    }
+
+    Scaffold(
+        modifier = modifier,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    TopLevelDestinations.forEach { destination ->
+                        val selected = currentDestination?.hasRoute(destination.route::class) == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(imageVector = destination.icon, contentDescription = destination.label) },
+                            label = { Text(text = destination.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Route.Journal,
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            composable<Route.Journal> {
+                JournalRoute(
+                    onOpenEditor = { entryId -> navController.navigate(Route.Editor(entryId = entryId)) },
+                )
+            }
+            composable<Route.Vocab> {
+                VocabPlaceholderScreen()
+            }
+            composable<Route.Settings> {
+                SettingsPlaceholderScreen()
+            }
+            composable<Route.Editor> { entry ->
+                val route = entry.toRoute<Route.Editor>()
+                EditorRoute(
+                    entryId = route.entryId,
+                    onBack = { navController.popBackStack() },
+                    onRequestReview = { entryId ->
+                        navController.navigate(Route.Review(entryId = entryId, reviewId = null))
+                    },
+                )
+            }
+            composable<Route.Review> { entry ->
+                val route = entry.toRoute<Route.Review>()
+                ReviewPlaceholderScreen(
+                    entryId = route.entryId,
+                    reviewId = route.reviewId,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+        }
+    }
+}
