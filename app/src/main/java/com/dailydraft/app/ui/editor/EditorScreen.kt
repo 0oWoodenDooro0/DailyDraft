@@ -1,5 +1,6 @@
 package com.dailydraft.app.ui.editor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -150,6 +151,8 @@ fun EditorScreen(
     }
     val canRequestReview = uiState.body.isNotBlank()
     var showDepthDialog by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onBack)
 
     if (showDepthDialog) {
         ReviewDepthPickerDialog(

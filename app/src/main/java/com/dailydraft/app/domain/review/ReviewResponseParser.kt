@@ -90,7 +90,7 @@ object ReviewResponseParser {
         )
     }
 
-    private fun extractResponseText(parts: JsonArray): String? {
+    internal fun extractResponseText(parts: JsonArray): String? {
         val textParts = parts.mapNotNull { part ->
             val obj = part as? JsonObject ?: return@mapNotNull null
             val isThought = (obj["thought"] as? JsonPrimitive)?.booleanOrNull == true

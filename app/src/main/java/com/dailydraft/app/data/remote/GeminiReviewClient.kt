@@ -7,6 +7,7 @@ import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewSettings
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.review.ApiKeyRedactor
 import com.dailydraft.app.domain.review.ReviewAiClient
 import com.dailydraft.app.domain.review.ReviewResponseParser
 import kotlinx.coroutines.CoroutineDispatcher
@@ -17,7 +18,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -216,12 +216,7 @@ class GeminiReviewClient(
             val parts = (candidates.first() as? JsonObject)
                 ?.get("content")?.jsonObject
                 ?.get("parts") as? JsonArray ?: return false
-            val text = parts.mapNotNull { part ->
-                val obj = part as? JsonObject ?: return@mapNotNull null
-                if ((obj["thought"] as? JsonPrimitive)?.booleanOrNull == true) return@mapNotNull null
-                obj["text"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-            }.joinToString(separator = "")
-            if (text.isBlank()) return false
+            val text = ReviewResponseParser.extractResponseText(parts) ?: return false
             json.parseToJsonElement(text) is JsonObject
         } catch (_: SerializationException) {
             false
@@ -230,14 +225,11 @@ class GeminiReviewClient(
         }
     }
 
-    private fun sanitizeErrorText(text: String, apiKey: String): String {
-        val redacted = if (apiKey.isNotEmpty()) {
-            text.replace(apiKey, "[REDACTED]")
-        } else {
-            text
-        }
-        return redacted.trim().take(MAX_ERROR_DETAIL_LENGTH).ifEmpty { "Unexpected error" }
-    }
+    private fun sanitizeErrorText(text: String, apiKey: String): String =
+        ApiKeyRedactor.redact(text, apiKey)
+            .trim()
+            .take(MAX_ERROR_DETAIL_LENGTH)
+            .ifEmpty { "Unexpected error" }
 
     private fun buildReviewRequestBody(textSnapshot: String, depth: ReviewDepth): JsonObject {
         val thinkingLevel = when (depth) {

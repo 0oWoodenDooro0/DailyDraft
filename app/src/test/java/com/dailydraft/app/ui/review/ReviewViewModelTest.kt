@@ -23,6 +23,7 @@ import com.dailydraft.app.domain.review.PendingReviewScheduler
 import com.dailydraft.app.domain.review.ReviewAiClient
 import com.dailydraft.app.domain.review.ReviewCoordinator
 import com.dailydraft.app.domain.review.ReviewSubmittedHook
+import com.dailydraft.app.domain.review.TransactionRunner
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.review.VocabularyUpgradeSaver
 import com.dailydraft.app.domain.text.WordCounter
@@ -85,6 +86,8 @@ class ReviewViewModelTest {
             reviewAiClient = aiClient,
             pendingReviewScheduler = scheduler,
             reviewSubmittedHook = ReviewSubmittedHook { _, _, _ -> },
+            transactionRunner = TransactionRunner.Direct,
+            degradedEventLogger = DegradedEventLogger { _, message -> degradedLogs.add(message) },
             clock = fixedClock,
         )
     }

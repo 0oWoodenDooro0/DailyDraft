@@ -11,7 +11,12 @@ import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.text.WordCounter
 import com.dailydraft.app.domain.vocab.ExpressionNormalizer
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,12 +48,14 @@ class EditorViewModelTest {
     private val fixedClock = Clock.fixed(fixedInstant, fixedZone)
     private lateinit var fakeRepository: FakeJournalRepository
     private lateinit var fakeVocabRepository: FakeVocabularyRepository
+    private lateinit var applicationScope: CoroutineScope
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         fakeRepository = FakeJournalRepository()
         fakeVocabRepository = FakeVocabularyRepository()
+        applicationScope = CoroutineScope(SupervisorJob() + testDispatcher)
     }
 
     @After
@@ -61,6 +68,7 @@ class EditorViewModelTest {
         vocabularyRepository = fakeVocabRepository,
         clock = fixedClock,
         zoneId = fixedZone,
+        applicationScope = applicationScope,
     )
 
     @Test
@@ -140,6 +148,43 @@ class EditorViewModelTest {
         viewModel.flushPendingSave()
         runCurrent()
         assertEquals(0, fakeRepository.saveCalls)
+    }
+
+    @Test
+    fun flushPendingSavePersistsEvenAfterViewModelScopeIsCancelled() = runTest {
+        val viewModel = createViewModel()
+        viewModel.initialize(null)
+        runCurrent()
+
+        viewModel.onBodyChanged("Unsaved text typed right before pressing system back.")
+        viewModel.viewModelScope.cancel()
+        viewModel.flushPendingSave()
+        runCurrent()
+
+        assertEquals(1, fakeRepository.saveCalls)
+        assertEquals(
+            "Unsaved text typed right before pressing system back.",
+            fakeRepository.entries.value.single().body,
+        )
+    }
+
+    @Test
+    fun clearingViewModelStorePersistsUnsavedEditInsideDebounceWindow() = runTest {
+        val viewModel = createViewModel()
+        val store = ViewModelStore()
+        store.put("editor", viewModel)
+        viewModel.initialize(null)
+        runCurrent()
+
+        viewModel.onBodyChanged("Unsaved text typed right before route disposal.")
+        store.clear()
+        runCurrent()
+
+        assertEquals(1, fakeRepository.saveCalls)
+        assertEquals(
+            "Unsaved text typed right before route disposal.",
+            fakeRepository.entries.value.single().body,
+        )
     }
 
     @Test

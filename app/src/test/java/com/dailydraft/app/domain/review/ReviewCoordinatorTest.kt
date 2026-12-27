@@ -13,6 +13,7 @@ import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
 import com.dailydraft.app.domain.text.WordCounter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -36,6 +37,7 @@ class ReviewCoordinatorTest {
     private lateinit var aiClient: FakeReviewAiClient
     private lateinit var scheduler: RecordingPendingReviewScheduler
     private lateinit var hook: RecordingReviewSubmittedHook
+    private lateinit var degradedLogs: MutableList<String>
     private lateinit var coordinator: ReviewCoordinator
 
     @Before
@@ -45,12 +47,15 @@ class ReviewCoordinatorTest {
         aiClient = FakeReviewAiClient()
         scheduler = RecordingPendingReviewScheduler()
         hook = RecordingReviewSubmittedHook()
+        degradedLogs = mutableListOf()
         coordinator = ReviewCoordinator(
             journalRepository = journalRepo,
             reviewRepository = reviewRepo,
             reviewAiClient = aiClient,
             pendingReviewScheduler = scheduler,
             reviewSubmittedHook = hook,
+            transactionRunner = TransactionRunner.Direct,
+            degradedEventLogger = DegradedEventLogger { _, message -> degradedLogs.add(message) },
             clock = fixedClock,
         )
     }
@@ -194,6 +199,39 @@ class ReviewCoordinatorTest {
         assertTrue(scheduler.scheduledEntryIds.isEmpty())
     }
 
+    @Test
+    fun hookFailureAfterCommitStillReturnsSuccessAndPreservesReview() = runTest {
+        val entry = journalRepo.createEntry("Entry whose hook throws.", 1_000L)!!
+        aiClient.nextResult = ReviewAiResult.Success(samplePayload(modelId = "gemini-3.5-flash-lite"))
+        hook.throwOnCall = RuntimeException("Simulated vocabulary hook failure")
+
+        val result = coordinator.submitReview(entry.id, ReviewDepth.STANDARD)
+
+        assertTrue(result is ReviewSubmissionResult.Success)
+        assertEquals(ReviewStatus.REVIEWED, journalRepo.getEntry(entry.id)?.reviewStatus)
+        assertEquals(1, reviewRepo.getReviewsForEntry(entry.id).size)
+        assertEquals(1, degradedLogs.size)
+        assertTrue(degradedLogs.single().contains("status=\"DEGRADED\""))
+        assertTrue(degradedLogs.single().contains("component=\"ReviewCoordinator\""))
+        assertTrue(degradedLogs.single().contains("cause=\"REVIEW_SUBMITTED_HOOK_FAILED\""))
+    }
+
+    @Test
+    fun hookCancellationExceptionIsRethrown() = runTest {
+        val entry = journalRepo.createEntry("Entry whose hook cancels.", 1_000L)!!
+        aiClient.nextResult = ReviewAiResult.Success(samplePayload(modelId = "gemini-3.5-flash-lite"))
+        hook.throwOnCall = CancellationException("Coroutine cancelled")
+
+        var rethrown = false
+        try {
+            coordinator.submitReview(entry.id, ReviewDepth.STANDARD)
+        } catch (_: CancellationException) {
+            rethrown = true
+        }
+
+        assertTrue(rethrown)
+    }
+
     private fun samplePayload(modelId: String): ReviewAiPayload = ReviewAiPayload(
         modelId = modelId,
         grammarBand = 6.5,
@@ -227,12 +265,14 @@ class ReviewCoordinatorTest {
 
     private class RecordingReviewSubmittedHook : ReviewSubmittedHook {
         val calls = mutableListOf<HookCall>()
+        var throwOnCall: Throwable? = null
         override suspend fun onReviewSubmitted(
             entryId: Long,
             reviewId: Long,
             reviewedTextSnapshot: String,
         ) {
             calls.add(HookCall(entryId, reviewId, reviewedTextSnapshot))
+            throwOnCall?.let { throw it }
         }
     }
 

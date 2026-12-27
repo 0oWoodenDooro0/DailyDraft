@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.local.DailyDraftDatabase
+import com.dailydraft.app.data.local.dao.DiaryEntryDao
+import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
 import com.dailydraft.app.data.local.entity.VocabularyItemEntity
 import com.dailydraft.app.data.local.entity.VocabularyUsageEntity
@@ -176,5 +178,62 @@ class RoomJournalRepositoryTest {
         assertNotNull(survivingVocab)
         assertNull(survivingVocab!!.sourceEntryId)
         assertNull(survivingVocab.sourceReviewId)
+    }
+
+    @Test
+    fun saveDraftPreservesConcurrentReviewStatusAndPendingDepthUpdates() = runTest {
+        val created = repository.createEntry("Initial draft before review.", 1_000L)!!
+        val delegate = database.diaryEntryDao()
+        var injectedConcurrentUpdate = false
+        val racingDao = object : DiaryEntryDao {
+            override fun observeAllEntries() = delegate.observeAllEntries()
+            override fun observeEntryById(entryId: Long) = delegate.observeEntryById(entryId)
+            override suspend fun getEntryById(entryId: Long): DiaryEntryEntity? {
+                val snapshot = delegate.getEntryById(entryId)
+                if (!injectedConcurrentUpdate && snapshot != null) {
+                    injectedConcurrentUpdate = true
+                    delegate.updateReviewStatus(
+                        entryId = entryId,
+                        status = ReviewStatus.PENDING_REVIEW,
+                        pendingDepth = ReviewDepth.DEEPER,
+                        updatedAt = 1_500L,
+                    )
+                }
+                return snapshot
+            }
+
+            override suspend fun getEntriesByStatus(status: ReviewStatus) = delegate.getEntriesByStatus(status)
+            override suspend fun getLatestDraftInRange(status: ReviewStatus, startOfDayMillis: Long, endOfDayMillis: Long) =
+                delegate.getLatestDraftInRange(status, startOfDayMillis, endOfDayMillis)
+
+            override suspend fun insertEntry(entry: DiaryEntryEntity) = delegate.insertEntry(entry)
+            override suspend fun updateDraftBody(id: Long, body: String, wordCount: Int, updatedAt: Long) =
+                delegate.updateDraftBody(id, body, wordCount, updatedAt)
+
+            override suspend fun updateReviewStatus(
+                entryId: Long,
+                status: ReviewStatus,
+                pendingDepth: ReviewDepth?,
+                updatedAt: Long,
+            ) = delegate.updateReviewStatus(entryId, status, pendingDepth, updatedAt)
+
+            override suspend fun deleteEntryById(entryId: Long) = delegate.deleteEntryById(entryId)
+        }
+        val racingRepository = RoomJournalRepository(racingDao)
+
+        val saved = racingRepository.saveDraft(created.id, "Updated draft during sync.", 2_000L)
+
+        assertTrue(injectedConcurrentUpdate)
+        assertNotNull(saved)
+        assertEquals("Updated draft during sync.", saved!!.body)
+        assertEquals(4, saved.wordCount)
+        assertEquals(ReviewStatus.PENDING_REVIEW, saved.reviewStatus)
+        assertEquals(ReviewDepth.DEEPER, saved.pendingReviewDepth)
+
+        val persisted = repository.getEntry(created.id)!!
+        assertEquals("Updated draft during sync.", persisted.body)
+        assertEquals(4, persisted.wordCount)
+        assertEquals(ReviewStatus.PENDING_REVIEW, persisted.reviewStatus)
+        assertEquals(ReviewDepth.DEEPER, persisted.pendingReviewDepth)
     }
 }

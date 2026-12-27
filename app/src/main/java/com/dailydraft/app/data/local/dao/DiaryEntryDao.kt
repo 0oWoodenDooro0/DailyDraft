@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
@@ -44,8 +43,21 @@ interface DiaryEntryDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: DiaryEntryEntity): Long
 
-    @Update
-    suspend fun updateEntry(entry: DiaryEntryEntity)
+    @Query(
+        """
+        UPDATE diary_entries
+        SET body = :body,
+            word_count = :wordCount,
+            updated_at = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateDraftBody(
+        id: Long,
+        body: String,
+        wordCount: Int,
+        updatedAt: Long,
+    ): Int
 
     @Query(
         """

@@ -47,13 +47,17 @@ class RoomJournalRepository @Inject constructor(
         if (existing.body == body) {
             return existing.toDomain()
         }
-        val updated = existing.copy(
+        val wordCount = WordCounter.count(body)
+        val rowsUpdated = diaryEntryDao.updateDraftBody(
+            id = entryId,
             body = body,
-            wordCount = WordCounter.count(body),
+            wordCount = wordCount,
             updatedAt = nowMillis,
         )
-        diaryEntryDao.updateEntry(updated)
-        return updated.toDomain()
+        if (rowsUpdated == 0) {
+            return createEntry(body = body, nowMillis = nowMillis)
+        }
+        return diaryEntryDao.getEntryById(entryId)?.toDomain()
     }
 
     override suspend fun createEntry(body: String, nowMillis: Long): DiaryEntry? {

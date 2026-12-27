@@ -32,7 +32,7 @@ class WorkManagerPendingReviewScheduler @Inject constructor(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             PendingReviewWorker.UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            ExistingWorkPolicy.KEEP,
             request,
         )
     }

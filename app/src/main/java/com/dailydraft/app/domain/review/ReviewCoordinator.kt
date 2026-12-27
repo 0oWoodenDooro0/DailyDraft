@@ -8,6 +8,7 @@ import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
 import com.dailydraft.app.domain.text.WordCounter
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import javax.inject.Inject
 
@@ -34,6 +35,8 @@ class ReviewCoordinator @Inject constructor(
     private val reviewAiClient: ReviewAiClient,
     private val pendingReviewScheduler: PendingReviewScheduler,
     private val reviewSubmittedHook: ReviewSubmittedHook,
+    private val transactionRunner: TransactionRunner,
+    private val degradedEventLogger: DegradedEventLogger,
     private val clock: Clock,
 ) {
 
@@ -53,32 +56,44 @@ class ReviewCoordinator @Inject constructor(
             is ReviewAiResult.Success -> {
                 val now = clock.millis()
                 val payload = aiResult.payload
-                val savedReview = reviewRepository.saveReview(
-                    Review(
+                val savedReview = transactionRunner.runInTransaction {
+                    val persisted = reviewRepository.saveReview(
+                        Review(
+                            entryId = entryId,
+                            reviewedTextSnapshot = snapshot,
+                            depth = depth,
+                            modelId = payload.modelId,
+                            grammarBand = payload.grammarBand,
+                            lexicalBand = payload.lexicalBand,
+                            corrections = payload.corrections,
+                            vocabularyUpgrades = payload.vocabularyUpgrades,
+                            naturalRewrite = payload.naturalRewrite,
+                            dailyFocus = payload.dailyFocus,
+                            createdAt = now,
+                        ),
+                    )
+                    journalRepository.updateReviewStatus(
                         entryId = entryId,
+                        status = ReviewStatus.REVIEWED,
+                        pendingDepth = null,
+                        updatedAt = now,
+                    )
+                    persisted
+                }
+                try {
+                    reviewSubmittedHook.onReviewSubmitted(
+                        entryId = entryId,
+                        reviewId = savedReview.id,
                         reviewedTextSnapshot = snapshot,
-                        depth = depth,
-                        modelId = payload.modelId,
-                        grammarBand = payload.grammarBand,
-                        lexicalBand = payload.lexicalBand,
-                        corrections = payload.corrections,
-                        vocabularyUpgrades = payload.vocabularyUpgrades,
-                        naturalRewrite = payload.naturalRewrite,
-                        dailyFocus = payload.dailyFocus,
-                        createdAt = now,
-                    ),
-                )
-                journalRepository.updateReviewStatus(
-                    entryId = entryId,
-                    status = ReviewStatus.REVIEWED,
-                    pendingDepth = null,
-                    updatedAt = now,
-                )
-                reviewSubmittedHook.onReviewSubmitted(
-                    entryId = entryId,
-                    reviewId = savedReview.id,
-                    reviewedTextSnapshot = snapshot,
-                )
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    degradedEventLogger.warn(
+                        TAG,
+                        "status=\"DEGRADED\" component=\"ReviewCoordinator\" cause=\"REVIEW_SUBMITTED_HOOK_FAILED\" entryId=$entryId reviewId=${savedReview.id} errorType=\"${e::class.simpleName}\"",
+                    )
+                }
                 ReviewSubmissionResult.Success(savedReview)
             }
 
@@ -121,5 +136,9 @@ class ReviewCoordinator @Inject constructor(
             depth = depth,
             scheduleOnTransientFailure = scheduleOnTransientFailure,
         )
+    }
+
+    companion object {
+        const val TAG: String = "DailyDraft"
     }
 }

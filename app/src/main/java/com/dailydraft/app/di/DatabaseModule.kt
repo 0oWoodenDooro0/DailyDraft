@@ -2,10 +2,12 @@ package com.dailydraft.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.domain.review.TransactionRunner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -34,4 +36,12 @@ object DatabaseModule {
 
     @Provides
     fun provideVocabularyDao(database: DailyDraftDatabase): VocabularyDao = database.vocabularyDao()
+
+    @Provides
+    @Singleton
+    fun provideTransactionRunner(database: DailyDraftDatabase): TransactionRunner =
+        object : TransactionRunner {
+            override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+                database.withTransaction(block)
+        }
 }

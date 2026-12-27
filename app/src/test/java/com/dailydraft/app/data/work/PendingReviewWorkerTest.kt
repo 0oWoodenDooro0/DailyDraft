@@ -2,6 +2,7 @@ package com.dailydraft.app.data.work
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
@@ -15,15 +16,19 @@ import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.repository.RoomJournalRepository
 import com.dailydraft.app.data.repository.RoomReviewRepository
 import com.dailydraft.app.domain.model.ConnectionTestResult
+import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.ReviewAiPayload
 import com.dailydraft.app.domain.model.ReviewAiResult
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.PendingReviewScheduler
 import com.dailydraft.app.domain.review.ReviewAiClient
 import com.dailydraft.app.domain.review.ReviewCoordinator
 import com.dailydraft.app.domain.review.ReviewSubmittedHook
+import com.dailydraft.app.domain.review.TransactionRunner
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,6 +70,11 @@ class PendingReviewWorkerTest {
             reviewAiClient = aiClient,
             pendingReviewScheduler = scheduler,
             reviewSubmittedHook = ReviewSubmittedHook { _, _, _ -> },
+            transactionRunner = object : TransactionRunner {
+                override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+                    database.withTransaction(block)
+            },
+            degradedEventLogger = DegradedEventLogger { _, _ -> },
             clock = fixedClock,
         )
     }
@@ -186,6 +196,67 @@ class PendingReviewWorkerTest {
         val info = workInfos.single()
         assertEquals(WorkInfo.State.ENQUEUED, info.state)
         assertEquals(NetworkType.CONNECTED, info.constraints.requiredNetworkType)
+
+        realScheduler.schedulePendingReview(entryId = 99L)
+        val afterSecondEnqueue = workManager.getWorkInfosForUniqueWork(PendingReviewWorker.UNIQUE_WORK_NAME).get()
+        assertEquals(1, afterSecondEnqueue.size)
+        assertEquals(info.id, afterSecondEnqueue.single().id)
+    }
+
+    @Test
+    fun submitReviewRollsBackSavedReviewWhenStatusUpdateFails() = runTest {
+        val entry = journalRepository.createEntry("Entry for rollback verification.", 1_000L)!!
+        aiClient.responsesByText[entry.body] = ReviewAiResult.Success(samplePayload("gemini-3.5-flash-lite"))
+
+        val failingStatusJournalRepo = object : JournalRepository {
+            override fun observeEntries() = journalRepository.observeEntries()
+            override fun observeEntry(entryId: Long) = journalRepository.observeEntry(entryId)
+            override suspend fun getEntry(entryId: Long): DiaryEntry? = journalRepository.getEntry(entryId)
+            override suspend fun getEntriesByStatus(status: ReviewStatus) = journalRepository.getEntriesByStatus(status)
+            override suspend fun getTodayLatestDraft(nowMillis: Long, zoneId: ZoneId) =
+                journalRepository.getTodayLatestDraft(nowMillis, zoneId)
+            override suspend fun saveDraft(entryId: Long?, body: String, nowMillis: Long) =
+                journalRepository.saveDraft(entryId, body, nowMillis)
+            override suspend fun createEntry(body: String, nowMillis: Long) =
+                journalRepository.createEntry(body, nowMillis)
+            override suspend fun updateReviewStatus(
+                entryId: Long,
+                status: ReviewStatus,
+                pendingDepth: ReviewDepth?,
+                updatedAt: Long,
+            ) {
+                throw IllegalStateException("Simulated failure updating entry status")
+            }
+            override suspend fun deleteEntry(entryId: Long) = journalRepository.deleteEntry(entryId)
+        }
+
+        val rollbackCoordinator = ReviewCoordinator(
+            journalRepository = failingStatusJournalRepo,
+            reviewRepository = reviewRepository,
+            reviewAiClient = aiClient,
+            pendingReviewScheduler = scheduler,
+            reviewSubmittedHook = ReviewSubmittedHook { _, _, _ -> },
+            transactionRunner = object : TransactionRunner {
+                override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+                    database.withTransaction(block)
+            },
+            degradedEventLogger = DegradedEventLogger { _, _ -> },
+            clock = fixedClock,
+        )
+
+        var caught: IllegalStateException? = null
+        try {
+            rollbackCoordinator.submitReview(entry.id, ReviewDepth.STANDARD)
+        } catch (e: IllegalStateException) {
+            caught = e
+        }
+
+        assertEquals("Simulated failure updating entry status", caught?.message)
+        assertTrue(
+            "Saved review must be rolled back when status update fails",
+            reviewRepository.getReviewsForEntry(entry.id).isEmpty(),
+        )
+        assertEquals(ReviewStatus.DRAFT, journalRepository.getEntry(entry.id)?.reviewStatus)
     }
 
     private fun samplePayload(modelId: String): ReviewAiPayload = ReviewAiPayload(

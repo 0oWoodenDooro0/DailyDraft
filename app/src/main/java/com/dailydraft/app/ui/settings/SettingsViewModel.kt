@@ -7,6 +7,7 @@ import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.ReviewSettings
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.review.ApiKeyRedactor
 import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -251,5 +252,5 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun sanitize(message: String, secret: String): String =
-        if (secret.isNotEmpty()) message.replace(secret, "[REDACTED]") else message
+        ApiKeyRedactor.redact(message, secret)
 }

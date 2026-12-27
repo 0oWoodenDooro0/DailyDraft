@@ -2,6 +2,7 @@ package com.dailydraft.app.ui.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dailydraft.app.di.ApplicationScope
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.WritingMilestone
 import com.dailydraft.app.domain.repository.JournalRepository
@@ -9,6 +10,7 @@ import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.text.WordCounter
 import com.dailydraft.app.domain.vocab.DailyPromptSelector
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +32,7 @@ class EditorViewModel @Inject constructor(
     private val vocabularyRepository: VocabularyRepository,
     private val clock: Clock,
     private val zoneId: ZoneId,
+    @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditorUiState(createdAtMillis = clock.millis()))
@@ -39,6 +42,7 @@ class EditorViewModel @Inject constructor(
     private val saveMutex = Mutex()
     private var debounceJob: Job? = null
     private var initialized: Boolean = false
+    @Volatile
     private var lastPersistedBody: String = ""
 
     fun initialize(entryId: Long?) {
@@ -137,9 +141,14 @@ class EditorViewModel @Inject constructor(
 
     fun flushPendingSave() {
         debounceJob?.cancel()
-        viewModelScope.launch {
+        applicationScope.launch {
             persistIfNeeded()
         }
+    }
+
+    override fun onCleared() {
+        flushPendingSave()
+        super.onCleared()
     }
 
     suspend fun flushAndGetEntryId(): Long? {
