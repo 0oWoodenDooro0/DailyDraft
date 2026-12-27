@@ -19,3 +19,4 @@ export ANDROID_HOME=/home/user/Android/Sdk
 
 - **Targeted unit tests**: `./gradlew testDebugUnitTest --tests "com.dailydraft.app.domain.*"`
 - **Full pre-PR / CI parity**: `./gradlew testDebugUnitTest lintDebug assembleDebug`
+- **Compose UI check**: When modifying Compose UI, verify on an Android Emulator via `device_open` + `agent-device` and attach screenshots.

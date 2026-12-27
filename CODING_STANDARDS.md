@@ -19,4 +19,6 @@ Keep this file concise and judgement-focused. If a rule can be enforced mechanic
 
 ## Regression Hotspots
 
-_(Add coupling notes uncovered by bugs or `$retro`, e.g. "When X changes, verify Y".)_
+- **`DiaryEntryDao` partial updates**: Use targeted column updates (`updateDraftBody`) instead of full-row `@Update` so background `PendingReviewWorker` writes to `review_status` and `pending_review_depth` stay intact.
+- **`ReviewCoordinator` atomic commit**: Wrap `saveReview` and `updateReviewStatus` inside `TransactionRunner.runInTransaction`; run post-commit hooks (`ReviewSubmittedHook`) after commit, rethrowing `CancellationException` and logging non-fatal failures as `status="DEGRADED"`.
+- **Material 3 surface tokens (`Theme.kt`)**: Explicitly map all five `surfaceContainer*` tokens (`Lowest`, `Low`, `Default`, `High`, `Highest`) to warm paper/slate tokens so Compose cards stay on-palette instead of falling back to M3 default surfaces.
