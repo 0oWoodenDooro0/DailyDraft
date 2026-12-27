@@ -27,6 +27,9 @@ class RoomJournalRepository @Inject constructor(
     override suspend fun getEntry(entryId: Long): DiaryEntry? =
         diaryEntryDao.getEntryById(entryId)?.toDomain()
 
+    override suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntry> =
+        diaryEntryDao.getEntriesByStatus(status).map { it.toDomain() }
+
     override suspend fun getTodayLatestDraft(nowMillis: Long, zoneId: ZoneId): DiaryEntry? {
         val (startOfDayMillis, endOfDayMillis) = TodayDraftSelector.dayBounds(nowMillis, zoneId)
         return diaryEntryDao.getLatestDraftInRange(

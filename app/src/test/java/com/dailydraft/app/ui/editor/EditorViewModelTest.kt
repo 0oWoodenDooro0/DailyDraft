@@ -158,6 +158,9 @@ class EditorViewModelTest {
         override suspend fun getEntry(entryId: Long): DiaryEntry? =
             entries.value.firstOrNull { it.id == entryId }
 
+        override suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntry> =
+            entries.value.filter { it.reviewStatus == status }
+
         override suspend fun getTodayLatestDraft(nowMillis: Long, zoneId: ZoneId): DiaryEntry? = null
 
         override suspend fun saveDraft(entryId: Long?, body: String, nowMillis: Long): DiaryEntry? {

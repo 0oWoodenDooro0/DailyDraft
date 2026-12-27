@@ -16,21 +16,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -40,6 +46,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dailydraft.app.domain.model.ReviewDepth
+import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.model.WritingMilestone
 import com.dailydraft.app.domain.model.WritingMilestoneState
 import kotlinx.coroutines.launch
@@ -52,7 +60,8 @@ import java.util.Locale
 fun EditorRoute(
     entryId: Long?,
     onBack: () -> Unit,
-    onRequestReview: (entryId: Long) -> Unit,
+    onRequestReview: (entryId: Long, depth: ReviewDepth) -> Unit,
+    onViewReviews: (entryId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
     dailyVocabularyPrompt: @Composable () -> Unit = {},
     viewModel: EditorViewModel = hiltViewModel(),
@@ -87,11 +96,19 @@ fun EditorRoute(
                 onBack()
             }
         },
-        onRequestReview = {
+        onRequestReview = { depth ->
             scope.launch {
                 val persistedId = viewModel.flushAndGetEntryId()
                 if (persistedId != null) {
-                    onRequestReview(persistedId)
+                    onRequestReview(persistedId, depth)
+                }
+            }
+        },
+        onViewReviews = {
+            scope.launch {
+                val persistedId = viewModel.flushAndGetEntryId()
+                if (persistedId != null) {
+                    onViewReviews(persistedId)
                 }
             }
         },
@@ -106,8 +123,9 @@ fun EditorScreen(
     uiState: EditorUiState,
     onBodyChanged: (String) -> Unit,
     onBack: () -> Unit,
-    onRequestReview: () -> Unit,
+    onRequestReview: (ReviewDepth) -> Unit,
     modifier: Modifier = Modifier,
+    onViewReviews: () -> Unit = {},
     dailyVocabularyPrompt: @Composable () -> Unit = {},
 ) {
     val dateFormatter = remember {
@@ -118,6 +136,24 @@ fun EditorScreen(
         dateFormatter.format(Instant.ofEpochMilli(uiState.createdAtMillis))
     }
     val canRequestReview = uiState.body.isNotBlank()
+    var showDepthDialog by remember { mutableStateOf(false) }
+
+    if (showDepthDialog) {
+        ReviewDepthPickerDialog(
+            hasExistingReviews = uiState.reviewStatus == ReviewStatus.REVIEWED ||
+                uiState.reviewStatus == ReviewStatus.PENDING_REVIEW ||
+                uiState.reviewStatus == ReviewStatus.REVIEW_FAILED,
+            onDismiss = { showDepthDialog = false },
+            onSelectDepth = { depth ->
+                showDepthDialog = false
+                onRequestReview(depth)
+            },
+            onViewExisting = {
+                showDepthDialog = false
+                onViewReviews()
+            },
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -151,7 +187,7 @@ fun EditorScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = onRequestReview,
+                        onClick = { showDepthDialog = true },
                         enabled = canRequestReview,
                     ) {
                         Icon(
@@ -271,5 +307,53 @@ private fun MilestoneChipLabel(
         text = if (reached) "✓ $label" else label,
         style = MaterialTheme.typography.labelSmall,
         color = color,
+    )
+}
+
+@Composable
+private fun ReviewDepthPickerDialog(
+    hasExistingReviews: Boolean,
+    onDismiss: () -> Unit,
+    onSelectDepth: (ReviewDepth) -> Unit,
+    onViewExisting: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Request IELTS Review") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "An immutable snapshot of your current text will be reviewed. You can keep editing afterward.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { onSelectDepth(ReviewDepth.STANDARD) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Standard · Fast daily feedback")
+                }
+                OutlinedButton(
+                    onClick = { onSelectDepth(ReviewDepth.DEEPER) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Deeper · Thorough analysis")
+                }
+                if (hasExistingReviews) {
+                    TextButton(
+                        onClick = onViewExisting,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text(text = "View previous review status")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
     )
 }

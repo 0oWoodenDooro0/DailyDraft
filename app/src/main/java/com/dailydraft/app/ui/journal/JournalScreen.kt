@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +46,7 @@ import java.util.Locale
 @Composable
 fun JournalRoute(
     onOpenEditor: (Long?) -> Unit,
+    onOpenReview: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: JournalViewModel = hiltViewModel(),
 ) {
@@ -54,6 +56,7 @@ fun JournalRoute(
         onContinueTodayDraft = { viewModel.openTodayDraft(onOpenEditor) },
         onNewEntry = { onOpenEditor(null) },
         onEntryClick = { entryId -> onOpenEditor(entryId) },
+        onReviewClick = onOpenReview,
         modifier = modifier,
     )
 }
@@ -66,6 +69,7 @@ fun JournalScreen(
     onNewEntry: () -> Unit,
     onEntryClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onReviewClick: (Long) -> Unit = {},
 ) {
     val dateFormatter = remember {
         DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm", Locale.getDefault())
@@ -124,6 +128,7 @@ fun JournalScreen(
                         entry = entry,
                         formattedDate = dateFormatter.format(Instant.ofEpochMilli(entry.createdAt)),
                         onClick = { onEntryClick(entry.id) },
+                        onReviewClick = { onReviewClick(entry.id) },
                     )
                 }
             } else if (!uiState.isLoading) {
@@ -203,6 +208,7 @@ private fun DiaryEntryCard(
     entry: DiaryEntry,
     formattedDate: String,
     onClick: () -> Unit,
+    onReviewClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -238,11 +244,31 @@ private fun DiaryEntryCard(
                 overflow = TextOverflow.Ellipsis,
             )
             val unit = if (entry.wordCount == 1) "word" else "words"
-            Text(
-                text = "${entry.wordCount} $unit",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${entry.wordCount} $unit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val actionLabel = when (entry.reviewStatus) {
+                    ReviewStatus.DRAFT -> null
+                    ReviewStatus.REVIEWED -> "View Review"
+                    ReviewStatus.PENDING_REVIEW -> "Pending · Retry"
+                    ReviewStatus.REVIEW_FAILED -> "Retry Review"
+                }
+                if (actionLabel != null) {
+                    TextButton(onClick = onReviewClick) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
         }
     }
 }

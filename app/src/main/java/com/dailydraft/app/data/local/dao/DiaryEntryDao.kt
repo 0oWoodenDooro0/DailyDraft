@@ -22,6 +22,9 @@ interface DiaryEntryDao {
     @Query("SELECT * FROM diary_entries WHERE id = :entryId")
     suspend fun getEntryById(entryId: Long): DiaryEntryEntity?
 
+    @Query("SELECT * FROM diary_entries WHERE review_status = :status ORDER BY updated_at ASC, id ASC")
+    suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntryEntity>
+
     @Query(
         """
         SELECT * FROM diary_entries

@@ -16,5 +16,9 @@ sealed interface Route {
     data class Editor(val entryId: Long? = null) : Route
 
     @Serializable
-    data class Review(val entryId: Long, val reviewId: Long? = null) : Route
+    data class Review(
+        val entryId: Long,
+        val reviewId: Long? = null,
+        val requestedDepth: String? = null,
+    ) : Route
 }

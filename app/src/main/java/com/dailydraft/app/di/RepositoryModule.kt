@@ -1,7 +1,9 @@
 package com.dailydraft.app.di
 
 import com.dailydraft.app.data.repository.RoomJournalRepository
+import com.dailydraft.app.data.repository.RoomReviewRepository
 import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.repository.ReviewRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -15,4 +17,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindJournalRepository(impl: RoomJournalRepository): JournalRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindReviewRepository(impl: RoomReviewRepository): ReviewRepository
 }

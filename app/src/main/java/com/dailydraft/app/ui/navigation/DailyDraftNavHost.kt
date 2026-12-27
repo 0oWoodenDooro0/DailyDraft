@@ -21,9 +21,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.ui.editor.EditorRoute
 import com.dailydraft.app.ui.journal.JournalRoute
-import com.dailydraft.app.ui.review.ReviewPlaceholderScreen
+import com.dailydraft.app.ui.review.ReviewRoute
 import com.dailydraft.app.ui.settings.SettingsRoute
 import com.dailydraft.app.ui.vocab.VocabPlaceholderScreen
 
@@ -84,6 +85,7 @@ fun DailyDraftNavHost(
             composable<Route.Journal> {
                 JournalRoute(
                     onOpenEditor = { entryId -> navController.navigate(Route.Editor(entryId = entryId)) },
+                    onOpenReview = { entryId -> navController.navigate(Route.Review(entryId = entryId)) },
                 )
             }
             composable<Route.Vocab> {
@@ -97,16 +99,27 @@ fun DailyDraftNavHost(
                 EditorRoute(
                     entryId = route.entryId,
                     onBack = { navController.popBackStack() },
-                    onRequestReview = { entryId ->
-                        navController.navigate(Route.Review(entryId = entryId, reviewId = null))
+                    onRequestReview = { entryId, depth ->
+                        navController.navigate(
+                            Route.Review(
+                                entryId = entryId,
+                                reviewId = null,
+                                requestedDepth = depth.name,
+                            ),
+                        )
+                    },
+                    onViewReviews = { entryId ->
+                        navController.navigate(Route.Review(entryId = entryId))
                     },
                 )
             }
             composable<Route.Review> { entry ->
                 val route = entry.toRoute<Route.Review>()
-                ReviewPlaceholderScreen(
+                val parsedDepth = ReviewDepth.entries.firstOrNull { it.name == route.requestedDepth }
+                ReviewRoute(
                     entryId = route.entryId,
                     reviewId = route.reviewId,
+                    requestedDepth = parsedDepth,
                     onBack = { navController.popBackStack() },
                 )
             }
