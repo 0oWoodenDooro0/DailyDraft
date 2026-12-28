@@ -397,6 +397,7 @@ class ReviewLifecyclePropertyTest {
         }
 
         val reviewRepo = object : ReviewRepository {
+            override fun observeAllReviews(): Flow<List<Review>> = MutableStateFlow(reviews.toList())
             override fun observeReviewsForEntry(entryId: Long): Flow<List<Review>> = MutableStateFlow(reviews.toList())
             override suspend fun getReviewsForEntry(entryId: Long): List<Review> = reviews.toList()
             override suspend fun getReview(reviewId: Long): Review? = reviews.find { it.id == reviewId }

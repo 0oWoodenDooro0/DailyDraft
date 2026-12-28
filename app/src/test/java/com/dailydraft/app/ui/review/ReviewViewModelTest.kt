@@ -390,6 +390,9 @@ class ReviewViewModelTest {
         private var nextId = 1L
         private val reviews = MutableStateFlow<List<Review>>(emptyList())
 
+        override fun observeAllReviews(): Flow<List<Review>> =
+            reviews.map { list -> list.sortedWith(compareByDescending<Review> { it.createdAt }.thenByDescending { it.id }) }
+
         override fun observeReviewsForEntry(entryId: Long): Flow<List<Review>> =
             reviews.map { list -> list.filter { it.entryId == entryId }.sortedByDescending { it.createdAt } }
 

@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ReviewDao {
 
+    @Query("SELECT * FROM reviews ORDER BY created_at DESC, id DESC")
+    fun observeAllReviews(): Flow<List<ReviewEntity>>
+
     @Query("SELECT * FROM reviews WHERE entry_id = :entryId ORDER BY created_at DESC, id DESC")
     fun observeReviewsForEntry(entryId: Long): Flow<List<ReviewEntity>>
 

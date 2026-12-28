@@ -13,6 +13,9 @@ class RoomReviewRepository @Inject constructor(
     private val reviewDao: ReviewDao,
 ) : ReviewRepository {
 
+    override fun observeAllReviews(): Flow<List<Review>> =
+        reviewDao.observeAllReviews().map { entities -> entities.map { it.toDomain() } }
+
     override fun observeReviewsForEntry(entryId: Long): Flow<List<Review>> =
         reviewDao.observeReviewsForEntry(entryId).map { entities -> entities.map { it.toDomain() } }
 

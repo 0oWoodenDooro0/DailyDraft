@@ -10,6 +10,9 @@ sealed interface Route {
     data object Vocab : Route
 
     @Serializable
+    data object Insights : Route
+
+    @Serializable
     data object Settings : Route
 
     @Serializable
