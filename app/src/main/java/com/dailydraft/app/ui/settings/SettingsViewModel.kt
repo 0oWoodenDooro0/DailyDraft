@@ -3,10 +3,13 @@ package com.dailydraft.app.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dailydraft.app.domain.model.ConnectionTestResult
+import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.ReviewSettings
+import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.ApiKeyRedactor
 import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,15 +25,22 @@ class SettingsViewModel @Inject constructor(
     private val apiKeyStore: ApiKeyStore,
     private val modelSettingsRepository: ModelSettingsRepository,
     private val reviewAiClient: ReviewAiClient,
+    private val reminderSettingsRepository: ReminderSettingsRepository,
+    private val dailyReminderScheduler: DailyReminderScheduler,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        modelSettingsRepository.getSettings().let { settings ->
+        run {
+            val modelSettings = modelSettingsRepository.getSettings()
+            val reminderSettings = reminderSettingsRepository.getReminderSettings()
             SettingsUiState(
                 hasSavedApiKey = apiKeyStore.hasApiKey(),
                 apiKeyInput = "",
-                standardModelId = settings.standardModelId,
-                deeperModelId = settings.deeperModelId,
+                standardModelId = modelSettings.standardModelId,
+                deeperModelId = modelSettings.deeperModelId,
+                reminderEnabled = reminderSettings.enabled,
+                reminderHour = reminderSettings.hour,
+                reminderMinute = reminderSettings.minute,
             )
         },
     )
@@ -248,6 +258,94 @@ class SettingsViewModel @Inject constructor(
                     connectionTestFeedback = feedback,
                 )
             }
+        }
+    }
+
+    fun onReminderEnabledChanged(enabled: Boolean) {
+        val current = _uiState.value
+        val updated = ReminderSettings(
+            enabled = enabled,
+            hour = current.reminderHour,
+            minute = current.reminderMinute,
+        )
+        reminderSettingsRepository.saveReminderSettings(updated)
+        if (enabled) {
+            dailyReminderScheduler.scheduleNext(updated)
+        } else {
+            dailyReminderScheduler.cancel()
+        }
+        _uiState.update {
+            it.copy(
+                reminderEnabled = updated.enabled,
+                showReminderPermissionWarning = if (enabled) false else it.showReminderPermissionWarning,
+                reminderFeedback = SettingsFeedback(
+                    message = if (enabled) {
+                        "Daily reminder scheduled for ${updated.formattedTime()}."
+                    } else {
+                        "Daily reminder turned off."
+                    },
+                    tone = FeedbackTone.SUCCESS,
+                ),
+            )
+        }
+    }
+
+    fun onReminderPermissionDenied() {
+        val current = _uiState.value
+        val disabled = ReminderSettings(
+            enabled = false,
+            hour = current.reminderHour,
+            minute = current.reminderMinute,
+        )
+        reminderSettingsRepository.saveReminderSettings(disabled)
+        dailyReminderScheduler.cancel()
+        _uiState.update {
+            it.copy(
+                reminderEnabled = false,
+                showReminderPermissionWarning = true,
+                reminderFeedback = null,
+            )
+        }
+    }
+
+    fun onNotificationPermissionStatusChanged(isGranted: Boolean) {
+        if (isGranted && _uiState.value.showReminderPermissionWarning) {
+            _uiState.update { it.copy(showReminderPermissionWarning = false) }
+        }
+    }
+
+    fun onReminderTimeChanged(hour: Int, minute: Int) {
+        if (!ReminderSettings.isValidTime(hour, minute)) {
+            _uiState.update {
+                it.copy(
+                    reminderFeedback = SettingsFeedback(
+                        message = "Please choose a valid time between 00:00 and 23:59.",
+                        tone = FeedbackTone.ERROR,
+                    ),
+                )
+            }
+            return
+        }
+
+        val current = _uiState.value
+        val updated = ReminderSettings(
+            enabled = current.reminderEnabled,
+            hour = hour,
+            minute = minute,
+        )
+        reminderSettingsRepository.saveReminderSettings(updated)
+        if (updated.enabled) {
+            dailyReminderScheduler.scheduleNext(updated)
+        }
+        _uiState.update {
+            it.copy(
+                reminderHour = updated.hour,
+                reminderMinute = updated.minute,
+                reminderFeedback = SettingsFeedback(
+                    message = "Reminder time updated to ${updated.formattedTime()}.",
+                    tone = FeedbackTone.SUCCESS,
+                ),
+            )
         }
     }
 

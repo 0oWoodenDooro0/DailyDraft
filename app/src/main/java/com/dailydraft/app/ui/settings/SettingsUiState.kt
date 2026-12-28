@@ -1,5 +1,6 @@
 package com.dailydraft.app.ui.settings
 
+import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.ReviewSettings
 
 enum class FeedbackTone {
@@ -22,4 +23,12 @@ data class SettingsUiState(
     val modelFeedback: SettingsFeedback? = null,
     val isTestingConnection: Boolean = false,
     val connectionTestFeedback: SettingsFeedback? = null,
-)
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int = ReminderSettings.DEFAULT_HOUR,
+    val reminderMinute: Int = ReminderSettings.DEFAULT_MINUTE,
+    val showReminderPermissionWarning: Boolean = false,
+    val reminderFeedback: SettingsFeedback? = null,
+) {
+    val reminderTimeFormatted: String
+        get() = ReminderSettings.formatTime(reminderHour, reminderMinute)
+}

@@ -3,15 +3,23 @@ package com.dailydraft.app.di
 import android.content.Context
 import com.dailydraft.app.data.repository.EncryptedApiKeyStore
 import com.dailydraft.app.data.repository.SharedPrefsModelSettingsRepository
+import com.dailydraft.app.data.repository.SharedPrefsReminderSettingsRepository
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.AndroidKeystoreAesGcmCipher
+import com.dailydraft.app.data.work.AndroidDailyReminderNotifier
+import com.dailydraft.app.data.work.DailyReminderNotifier
+import com.dailydraft.app.data.work.WorkManagerDailyReminderScheduler
+import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.ReminderSettingsRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.Clock
 import javax.inject.Singleton
 
 @Module
@@ -40,4 +48,27 @@ object SettingsModule {
         val prefs = context.getSharedPreferences(SharedPrefsModelSettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
         return SharedPrefsModelSettingsRepository(prefs)
     }
+
+    @Provides
+    @Singleton
+    fun provideReminderSettingsRepository(
+        @ApplicationContext context: Context,
+    ): ReminderSettingsRepository {
+        val prefs = context.getSharedPreferences(SharedPrefsReminderSettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
+        return SharedPrefsReminderSettingsRepository(prefs)
+    }
+
+    @Provides
+    @Singleton
+    fun provideDailyReminderScheduler(
+        @ApplicationContext context: Context,
+        clock: Clock,
+    ): DailyReminderScheduler = WorkManagerDailyReminderScheduler(context, clock)
+
+    @Provides
+    @Singleton
+    fun provideDailyReminderNotifier(
+        @ApplicationContext context: Context,
+        degradedEventLogger: DegradedEventLogger,
+    ): DailyReminderNotifier = AndroidDailyReminderNotifier(context, degradedEventLogger)
 }
