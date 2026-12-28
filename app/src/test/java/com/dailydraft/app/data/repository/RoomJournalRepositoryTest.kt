@@ -202,11 +202,13 @@ class RoomJournalRepositoryTest {
                 return snapshot
             }
 
+            override suspend fun getAllEntries() = delegate.getAllEntries()
             override suspend fun getEntriesByStatus(status: ReviewStatus) = delegate.getEntriesByStatus(status)
             override suspend fun getLatestDraftInRange(status: ReviewStatus, startOfDayMillis: Long, endOfDayMillis: Long) =
                 delegate.getLatestDraftInRange(status, startOfDayMillis, endOfDayMillis)
 
             override suspend fun insertEntry(entry: DiaryEntryEntity) = delegate.insertEntry(entry)
+            override suspend fun insertEntries(entries: List<DiaryEntryEntity>) = delegate.insertEntries(entries)
             override suspend fun updateDraftBody(id: Long, body: String, wordCount: Int, updatedAt: Long) =
                 delegate.updateDraftBody(id, body, wordCount, updatedAt)
 
@@ -218,6 +220,7 @@ class RoomJournalRepositoryTest {
             ) = delegate.updateReviewStatus(entryId, status, pendingDepth, updatedAt)
 
             override suspend fun deleteEntryById(entryId: Long) = delegate.deleteEntryById(entryId)
+            override suspend fun deleteAllEntries() = delegate.deleteAllEntries()
         }
         val racingRepository = RoomJournalRepository(racingDao)
 

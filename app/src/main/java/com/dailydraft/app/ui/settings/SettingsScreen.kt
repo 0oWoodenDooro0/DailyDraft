@@ -21,11 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -83,6 +86,27 @@ fun SettingsRoute(
             viewModel.onReminderPermissionDenied()
         }
     }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onExportBackup(uri.toString())
+        }
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onBackupFileSelectedForRestore(uri.toString())
+        }
+    }
+    val exportDiaryTextLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onExportPlainTextDiary(uri.toString())
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onNotificationPermissionStatusChanged(
@@ -113,6 +137,17 @@ fun SettingsRoute(
             }
         },
         onReminderTimeChanged = viewModel::onReminderTimeChanged,
+        onExportBackupClick = {
+            exportBackupLauncher.launch(viewModel.suggestedBackupFileName())
+        },
+        onRestoreBackupClick = {
+            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
+        onExportDiaryTextClick = {
+            exportDiaryTextLauncher.launch(viewModel.suggestedDiaryTextFileName())
+        },
+        onConfirmRestore = viewModel::onConfirmRestore,
+        onDismissRestorePreview = viewModel::onDismissRestorePreview,
         modifier = modifier,
     )
 }
@@ -132,6 +167,11 @@ fun SettingsScreen(
     onTestConnection: () -> Unit,
     onReminderToggle: (Boolean) -> Unit,
     onReminderTimeChanged: (hour: Int, minute: Int) -> Unit,
+    onExportBackupClick: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
+    onExportDiaryTextClick: () -> Unit,
+    onConfirmRestore: () -> Unit,
+    onDismissRestorePreview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -177,9 +217,24 @@ fun SettingsScreen(
                 onReminderTimeChanged = onReminderTimeChanged,
             )
 
+            DataAndBackupCard(
+                uiState = uiState,
+                onExportBackupClick = onExportBackupClick,
+                onRestoreBackupClick = onRestoreBackupClick,
+                onExportDiaryTextClick = onExportDiaryTextClick,
+            )
+
             PrivacyNote()
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    uiState.pendingRestorePreview?.let { preview ->
+        RestoreConfirmationDialog(
+            preview = preview,
+            onConfirm = onConfirmRestore,
+            onDismiss = onDismissRestorePreview,
+        )
     }
 }
 
@@ -560,6 +615,159 @@ private fun DailyReminderCard(
             },
         )
     }
+}
+
+@Composable
+private fun DataAndBackupCard(
+    uiState: SettingsUiState,
+    onExportBackupClick: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
+    onExportDiaryTextClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Backup,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Data & Backup",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+
+            Text(
+                text = "Export all entries, reviews, vocabulary, weekly digests, and preferences as JSON, or save your diary as plain text. Your Gemini API key is never included in backups.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Button(
+                onClick = onExportBackupClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Backup,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Export Local Backup (.json)")
+            }
+
+            OutlinedButton(
+                onClick = onRestoreBackupClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Restore from Backup (.json)")
+            }
+
+            OutlinedButton(
+                onClick = onExportDiaryTextClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Export Diary as Text (.txt)")
+            }
+
+            if (uiState.isBackupBusy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = "Processing file...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            uiState.backupFeedback?.let { feedback ->
+                FeedbackBanner(feedback = feedback)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestoreConfirmationDialog(
+    preview: BackupRestorePreview,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val summary = preview.summary
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Restore local backup?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "This backup contains:",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(text = "Diary entries: ${summary.entryCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Reviews: ${summary.reviewCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Vocabulary items: ${summary.vocabularyCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Weekly digests: ${summary.weeklyDigestCount}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    text = "All existing local data will be replaced atomically. Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text(text = "Replace & Restore")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
+    )
 }
 
 @Composable

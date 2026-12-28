@@ -21,6 +21,9 @@ interface DiaryEntryDao {
     @Query("SELECT * FROM diary_entries WHERE id = :entryId")
     suspend fun getEntryById(entryId: Long): DiaryEntryEntity?
 
+    @Query("SELECT * FROM diary_entries ORDER BY created_at ASC, id ASC")
+    suspend fun getAllEntries(): List<DiaryEntryEntity>
+
     @Query("SELECT * FROM diary_entries WHERE review_status = :status ORDER BY updated_at ASC, id ASC")
     suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntryEntity>
 
@@ -42,6 +45,9 @@ interface DiaryEntryDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: DiaryEntryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertEntries(entries: List<DiaryEntryEntity>)
 
     @Query(
         """
@@ -77,4 +83,7 @@ interface DiaryEntryDao {
 
     @Query("DELETE FROM diary_entries WHERE id = :entryId")
     suspend fun deleteEntryById(entryId: Long)
+
+    @Query("DELETE FROM diary_entries")
+    suspend fun deleteAllEntries()
 }
