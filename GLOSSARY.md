@@ -63,3 +63,21 @@ _Avoid_: Challenge words, word of the day, quiz
 **Writing Streak**:
 The count of consecutive calendar days on which the user has written at least one Diary Entry.
 _Avoid_: Active days, login streak
+
+**Progress Overview**:
+A summary of the user's writing consistency and IELTS improvement, combining Writing Streak, total entries, and estimated band score trends computed from the latest Review per Diary Entry.
+_Avoid_: Dashboard, analytics, stats page
+
+**Weekly Mistake Digest**:
+A saved 7-day report highlighting the user's top three recurring Grammar Correction patterns and short targeted practice sentences derived from that week's mistakes.
+_Avoid_: Weekly summary, error report, grammar quiz
+
+### Reminders & Data Ownership
+
+**Daily Reminder**:
+An optional local notification scheduled at a user-chosen daily time to prompt writing when no Diary Entry has been created yet that day.
+_Avoid_: Push notification, alarm, nudge
+
+**Local Backup**:
+A versioned, on-device archive of all Diary Entries, Reviews, Vocabulary Items, Weekly Mistake Digests, and non-secret preferences that excludes the user's Gemini API key.
+_Avoid_: Cloud sync, export dump, snapshot
