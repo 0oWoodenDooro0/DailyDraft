@@ -2,6 +2,10 @@ package com.dailydraft.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dailydraft.app.domain.backup.BackupDocumentIo
+import com.dailydraft.app.domain.backup.BackupParseResult
+import com.dailydraft.app.domain.backup.LocalBackupCoordinator
+import com.dailydraft.app.domain.backup.RestoreOutcome
 import com.dailydraft.app.domain.model.ConnectionTestResult
 import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.ReviewAiError
@@ -13,6 +17,7 @@ import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.ApiKeyRedactor
 import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +32,8 @@ class SettingsViewModel @Inject constructor(
     private val reviewAiClient: ReviewAiClient,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val dailyReminderScheduler: DailyReminderScheduler,
+    private val localBackupCoordinator: LocalBackupCoordinator,
+    private val backupDocumentIo: BackupDocumentIo,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -346,6 +353,203 @@ class SettingsViewModel @Inject constructor(
                     tone = FeedbackTone.SUCCESS,
                 ),
             )
+        }
+    }
+
+    fun suggestedBackupFileName(): String = localBackupCoordinator.suggestedBackupFileName()
+
+    fun suggestedDiaryTextFileName(): String = localBackupCoordinator.suggestedDiaryTextFileName()
+
+    fun onExportBackup(uriString: String) {
+        if (_uiState.value.isBackupBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
+            val feedback = try {
+                val json = localBackupCoordinator.exportBackupJson()
+                val writeResult = backupDocumentIo.writeText(uriString, json)
+                writeResult.fold(
+                    onSuccess = {
+                        SettingsFeedback(
+                            message = "Local backup exported. Your Gemini API key was excluded for safety.",
+                            tone = FeedbackTone.SUCCESS,
+                        )
+                    },
+                    onFailure = { error ->
+                        SettingsFeedback(
+                            message = error.message ?: "Could not export backup.",
+                            tone = FeedbackTone.ERROR,
+                        )
+                    },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                SettingsFeedback(
+                    message = "Could not export local backup.",
+                    tone = FeedbackTone.ERROR,
+                )
+            }
+            _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
+        }
+    }
+
+    fun onExportPlainTextDiary(uriString: String) {
+        if (_uiState.value.isBackupBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
+            val feedback = try {
+                val text = localBackupCoordinator.exportPlainTextDiary()
+                val writeResult = backupDocumentIo.writeText(uriString, text)
+                writeResult.fold(
+                    onSuccess = {
+                        SettingsFeedback(
+                            message = "Diary exported as plain text.",
+                            tone = FeedbackTone.SUCCESS,
+                        )
+                    },
+                    onFailure = { error ->
+                        SettingsFeedback(
+                            message = error.message ?: "Could not export diary text.",
+                            tone = FeedbackTone.ERROR,
+                        )
+                    },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                SettingsFeedback(
+                    message = "Could not export diary as plain text.",
+                    tone = FeedbackTone.ERROR,
+                )
+            }
+            _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
+        }
+    }
+
+    fun onBackupFileSelectedForRestore(uriString: String) {
+        if (_uiState.value.isBackupBusy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    pendingRestorePreview = null,
+                    backupFeedback = null,
+                )
+            }
+            try {
+                val readResult = backupDocumentIo.readText(uriString)
+                val jsonText = readResult.getOrElse { error ->
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupFeedback = SettingsFeedback(
+                                message = error.message ?: "Could not read backup file.",
+                                tone = FeedbackTone.ERROR,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+
+                when (val parsed = localBackupCoordinator.prepareRestore(jsonText)) {
+                    is BackupParseResult.Valid -> {
+                        _uiState.update {
+                            it.copy(
+                                isBackupBusy = false,
+                                pendingRestorePreview = BackupRestorePreview(
+                                    document = parsed.document,
+                                    summary = parsed.summary,
+                                ),
+                            )
+                        }
+                    }
+                    is BackupParseResult.Invalid -> {
+                        _uiState.update {
+                            it.copy(
+                                isBackupBusy = false,
+                                backupFeedback = SettingsFeedback(
+                                    message = parsed.errorMessage,
+                                    tone = FeedbackTone.ERROR,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        backupFeedback = SettingsFeedback(
+                            message = "Could not validate the selected backup file.",
+                            tone = FeedbackTone.ERROR,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onDismissRestorePreview() {
+        _uiState.update { it.copy(pendingRestorePreview = null) }
+    }
+
+    fun onConfirmRestore() {
+        val state = _uiState.value
+        val preview = state.pendingRestorePreview ?: return
+        if (state.isBackupBusy) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    pendingRestorePreview = null,
+                    backupFeedback = null,
+                )
+            }
+            when (val outcome = localBackupCoordinator.confirmRestore(preview.document)) {
+                is RestoreOutcome.Success -> {
+                    val restoredModels = modelSettingsRepository.getSettings()
+                    val restoredReminder = reminderSettingsRepository.getReminderSettings()
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            standardModelId = restoredModels.standardModelId,
+                            deeperModelId = restoredModels.deeperModelId,
+                            reminderEnabled = restoredReminder.enabled,
+                            reminderHour = restoredReminder.hour,
+                            reminderMinute = restoredReminder.minute,
+                            backupFeedback = SettingsFeedback(
+                                message = "Restored ${outcome.summary.entryCount} entries, ${outcome.summary.reviewCount} reviews, ${outcome.summary.vocabularyCount} vocabulary items, and ${outcome.summary.weeklyDigestCount} weekly digests. Your existing API key was kept unchanged.",
+                                tone = FeedbackTone.SUCCESS,
+                            ),
+                        )
+                    }
+                }
+                is RestoreOutcome.InvalidBackup -> {
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupFeedback = SettingsFeedback(
+                                message = outcome.errorMessage,
+                                tone = FeedbackTone.ERROR,
+                            ),
+                        )
+                    }
+                }
+                is RestoreOutcome.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupFeedback = SettingsFeedback(
+                                message = outcome.errorMessage,
+                                tone = FeedbackTone.ERROR,
+                            ),
+                        )
+                    }
+                }
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.dailydraft.app.ui.settings
 
+import com.dailydraft.app.domain.backup.BackupSummary
+import com.dailydraft.app.domain.backup.LocalBackupDocument
 import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.ReviewSettings
 
@@ -11,6 +13,11 @@ enum class FeedbackTone {
 data class SettingsFeedback(
     val message: String,
     val tone: FeedbackTone,
+)
+
+data class BackupRestorePreview(
+    val document: LocalBackupDocument,
+    val summary: BackupSummary,
 )
 
 data class SettingsUiState(
@@ -28,6 +35,9 @@ data class SettingsUiState(
     val reminderMinute: Int = ReminderSettings.DEFAULT_MINUTE,
     val showReminderPermissionWarning: Boolean = false,
     val reminderFeedback: SettingsFeedback? = null,
+    val isBackupBusy: Boolean = false,
+    val pendingRestorePreview: BackupRestorePreview? = null,
+    val backupFeedback: SettingsFeedback? = null,
 ) {
     val reminderTimeFormatted: String
         get() = ReminderSettings.formatTime(reminderHour, reminderMinute)
