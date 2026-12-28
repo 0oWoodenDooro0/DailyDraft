@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,12 +34,13 @@ import com.dailydraft.app.domain.progress.ProgressOverview
 fun InsightsRoute(
     modifier: Modifier = Modifier,
     viewModel: InsightsViewModel = hiltViewModel(),
-    digestContent: @Composable () -> Unit = { WeeklyDigestPlaceholderSection() },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     InsightsScreen(
         uiState = uiState,
-        digestContent = digestContent,
+        onGenerateDigest = viewModel::generateWeeklyDigest,
+        onSelectDigest = viewModel::selectDigest,
+        onDismissDigestMessage = viewModel::dismissDigestMessage,
         modifier = modifier,
     )
 }
@@ -50,7 +50,22 @@ fun InsightsRoute(
 fun InsightsScreen(
     uiState: InsightsUiState,
     modifier: Modifier = Modifier,
-    digestContent: @Composable () -> Unit = { WeeklyDigestPlaceholderSection() },
+    onGenerateDigest: () -> Unit = {},
+    onSelectDigest: (Long) -> Unit = {},
+    onDismissDigestMessage: () -> Unit = {},
+    digestContent: @Composable () -> Unit = {
+        WeeklyDigestSection(
+            digests = uiState.digests,
+            selectedDigest = uiState.selectedDigest,
+            zoneId = uiState.zoneId,
+            isGenerating = uiState.isGeneratingDigest,
+            message = uiState.digestMessage,
+            isMessageDegraded = uiState.isDigestMessageDegraded,
+            onGenerateDigest = onGenerateDigest,
+            onSelectDigest = onSelectDigest,
+            onDismissMessage = onDismissDigestMessage,
+        )
+    },
 ) {
     Scaffold(
         modifier = modifier,
@@ -300,45 +315,6 @@ private fun BandMetricCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-fun WeeklyDigestPlaceholderSection(
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Weekly Mistake Digest",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Recurring grammar patterns and targeted practice sentences from the past 7 days will appear here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

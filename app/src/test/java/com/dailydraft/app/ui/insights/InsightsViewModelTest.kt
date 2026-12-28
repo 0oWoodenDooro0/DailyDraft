@@ -1,18 +1,29 @@
 package com.dailydraft.app.ui.insights
 
+import com.dailydraft.app.domain.digest.DigestAiClient
+import com.dailydraft.app.domain.digest.DigestAiPayload
+import com.dailydraft.app.domain.digest.DigestAiResult
+import com.dailydraft.app.domain.digest.MistakePattern
+import com.dailydraft.app.domain.digest.WeeklyDigestCoordinator
+import com.dailydraft.app.domain.digest.WeeklyMistakeDigest
 import com.dailydraft.app.domain.model.DiaryEntry
+import com.dailydraft.app.domain.model.GrammarCorrection
 import com.dailydraft.app.domain.model.Review
+import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.progress.BandTrendPoint
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
+import com.dailydraft.app.domain.repository.WeeklyDigestRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -20,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -38,12 +50,18 @@ class InsightsViewModelTest {
 
     private lateinit var journalRepository: FakeJournalRepository
     private lateinit var reviewRepository: FakeReviewRepository
+    private lateinit var weeklyDigestRepository: FakeWeeklyDigestRepository
+    private lateinit var fakeDigestAiClient: FakeDigestAiClient
+    private lateinit var degradedLogger: RecordingDegradedLogger
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         journalRepository = FakeJournalRepository()
         reviewRepository = FakeReviewRepository()
+        weeklyDigestRepository = FakeWeeklyDigestRepository()
+        fakeDigestAiClient = FakeDigestAiClient()
+        degradedLogger = RecordingDegradedLogger()
     }
 
     @After
@@ -51,9 +69,29 @@ class InsightsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private fun createViewModel(): InsightsViewModel {
+        val coordinator = WeeklyDigestCoordinator(
+            journalRepository = journalRepository,
+            reviewRepository = reviewRepository,
+            weeklyDigestRepository = weeklyDigestRepository,
+            digestAiClient = fakeDigestAiClient,
+            degradedEventLogger = degradedLogger,
+            clock = fixedClock,
+            zoneId = zoneId,
+        )
+        return InsightsViewModel(
+            journalRepository = journalRepository,
+            reviewRepository = reviewRepository,
+            weeklyDigestRepository = weeklyDigestRepository,
+            weeklyDigestCoordinator = coordinator,
+            clock = fixedClock,
+            zoneId = zoneId,
+        )
+    }
+
     @Test
     fun emitsEmptyOverviewOnceStreamsDeliverEmptyData() = runTest {
-        val viewModel = InsightsViewModel(journalRepository, reviewRepository, fixedClock, zoneId)
+        val viewModel = createViewModel()
         runCurrent()
 
         val state = viewModel.uiState.value
@@ -63,11 +101,13 @@ class InsightsViewModelTest {
         assertEquals(0, state.overview.totalEntries)
         assertNull(state.overview.latestGrammarBand)
         assertTrue(state.overview.bandTrendPoints.isEmpty())
+        assertTrue(state.digests.isEmpty())
+        assertNull(state.selectedDigest)
     }
 
     @Test
     fun recomputesProgressOverviewReactivelyWhenEntriesOrReviewsChange() = runTest {
-        val viewModel = InsightsViewModel(journalRepository, reviewRepository, fixedClock, zoneId)
+        val viewModel = createViewModel()
         runCurrent()
 
         val yesterdayMillis = today.minusDays(1).atTime(9, 0).atZone(zoneId).toInstant().toEpochMilli()
@@ -106,6 +146,133 @@ class InsightsViewModelTest {
     }
 
     @Test
+    fun observesSavedDigestsAndSupportsHistorySelection() = runTest {
+        val older = sampleDigest(id = 1L, isAi = false, modelId = null, createdAt = 1_000L)
+        val newer = sampleDigest(id = 2L, isAi = true, modelId = "gemini-3.5-flash-lite", createdAt = 2_000L)
+        weeklyDigestRepository.digests.value = listOf(newer, older)
+
+        val viewModel = createViewModel()
+        runCurrent()
+
+        assertEquals(listOf(newer, older), viewModel.uiState.value.digests)
+        assertEquals(newer, viewModel.uiState.value.selectedDigest)
+
+        viewModel.selectDigest(older.id)
+        assertEquals(older.id, viewModel.uiState.value.selectedDigestId)
+        assertEquals(older, viewModel.uiState.value.selectedDigest)
+    }
+
+    @Test
+    fun generateWeeklyDigestHandlesEmptyWindowWithoutDegradedFlag() = runTest {
+        val viewModel = createViewModel()
+        runCurrent()
+
+        viewModel.generateWeeklyDigest()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isGeneratingDigest)
+        assertFalse(state.isDigestMessageDegraded)
+        assertNotNull(state.digestMessage)
+        assertTrue(state.digestMessage!!.contains("No grammar corrections"))
+        assertEquals(0, fakeDigestAiClient.callCount)
+    }
+
+    @Test
+    fun generateWeeklyDigestPersistsAiDigestAndSelectsIt() = runTest {
+        val todayMillis = today.atTime(9, 0).atZone(zoneId).toInstant().toEpochMilli()
+        journalRepository.entries.value = listOf(entry(id = 1L, createdAt = todayMillis, wordCount = 120))
+        reviewRepository.reviews.value = listOf(
+            review(
+                id = 10L,
+                entryId = 1L,
+                createdAt = todayMillis + 1_000L,
+                grammarBand = 6.5,
+                lexicalBand = 7.0,
+                corrections = listOf(
+                    GrammarCorrection(
+                        originalExcerpt = "I go",
+                        correctedText = "I went",
+                        category = "Verb Tense",
+                        explanation = "Use past simple.",
+                    ),
+                ),
+            ),
+        )
+        fakeDigestAiClient.nextResult = DigestAiResult.Success(
+            DigestAiPayload(
+                modelId = "gemini-3.5-flash-lite",
+                patterns = listOf(
+                    MistakePattern(
+                        title = "Past simple",
+                        category = "Verb Tense",
+                        occurrenceCount = 1,
+                        summary = "Check tense.",
+                        examples = listOf("I go -> I went"),
+                        practiceSentences = emptyList(),
+                    ),
+                ),
+            ),
+        )
+
+        val viewModel = createViewModel()
+        runCurrent()
+
+        viewModel.generateWeeklyDigest()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isGeneratingDigest)
+        assertNull(state.digestMessage)
+        assertFalse(state.isDigestMessageDegraded)
+        assertEquals(1, state.digests.size)
+        assertTrue(state.selectedDigest!!.isAiGenerated)
+        assertEquals("gemini-3.5-flash-lite", state.selectedDigest!!.modelId)
+    }
+
+    @Test
+    fun generateWeeklyDigestFallsBackOfflineAndShowsDegradedBanner() = runTest {
+        val todayMillis = today.atTime(9, 0).atZone(zoneId).toInstant().toEpochMilli()
+        journalRepository.entries.value = listOf(entry(id = 1L, createdAt = todayMillis, wordCount = 120))
+        reviewRepository.reviews.value = listOf(
+            review(
+                id = 10L,
+                entryId = 1L,
+                createdAt = todayMillis + 1_000L,
+                grammarBand = 6.5,
+                lexicalBand = 7.0,
+                corrections = listOf(
+                    GrammarCorrection(
+                        originalExcerpt = "buy book",
+                        correctedText = "buy a book",
+                        category = "Articles",
+                        explanation = "Add article.",
+                    ),
+                ),
+            ),
+        )
+        fakeDigestAiClient.nextResult = DigestAiResult.Failure(ReviewAiError.Offline)
+
+        val viewModel = createViewModel()
+        runCurrent()
+
+        viewModel.generateWeeklyDigest()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isGeneratingDigest)
+        assertTrue(state.isDigestMessageDegraded)
+        assertNotNull(state.digestMessage)
+        assertEquals(1, state.digests.size)
+        assertFalse(state.selectedDigest!!.isAiGenerated)
+        assertEquals(1, degradedLogger.events.size)
+
+        viewModel.dismissDigestMessage()
+        assertNull(viewModel.uiState.value.digestMessage)
+        assertFalse(viewModel.uiState.value.isDigestMessageDegraded)
+    }
+
+    @Test
     fun computeBandAxisRangeHandlesEmptySingleAndBoundaryPoints() {
         assertEquals(1.0 to 9.0, computeBandAxisRange(emptyList()))
 
@@ -123,6 +290,28 @@ class InsightsViewModelTest {
         assertEquals(9.0, maxHigh, 0.001)
     }
 
+    private fun sampleDigest(id: Long, isAi: Boolean, modelId: String?, createdAt: Long) =
+        WeeklyMistakeDigest(
+            id = id,
+            windowStartMillis = createdAt - 6L * 86_400_000L,
+            windowEndMillis = createdAt,
+            sourceEntryCount = 2,
+            sourceCorrectionCount = 3,
+            isAiGenerated = isAi,
+            modelId = modelId,
+            patterns = listOf(
+                MistakePattern(
+                    title = "Articles",
+                    category = "Articles",
+                    occurrenceCount = 3,
+                    summary = "Use articles consistently.",
+                    examples = listOf("buy book -> buy a book"),
+                    practiceSentences = emptyList(),
+                ),
+            ),
+            createdAt = createdAt,
+        )
+
     private fun entry(id: Long, createdAt: Long, wordCount: Int) = DiaryEntry(
         id = id,
         body = "Entry $id",
@@ -138,6 +327,7 @@ class InsightsViewModelTest {
         createdAt: Long,
         grammarBand: Double,
         lexicalBand: Double,
+        corrections: List<GrammarCorrection> = emptyList(),
     ) = Review(
         id = id,
         entryId = entryId,
@@ -146,12 +336,50 @@ class InsightsViewModelTest {
         modelId = "gemini-3.5-flash-lite",
         grammarBand = grammarBand,
         lexicalBand = lexicalBand,
-        corrections = emptyList(),
+        corrections = corrections,
         vocabularyUpgrades = emptyList(),
         naturalRewrite = "Rewrite.",
         dailyFocus = "Focus.",
         createdAt = createdAt,
     )
+
+    private class FakeDigestAiClient(
+        var nextResult: DigestAiResult = DigestAiResult.Failure(ReviewAiError.Offline),
+    ) : DigestAiClient {
+        var callCount: Int = 0
+        override suspend fun generateDigest(
+            corrections: List<GrammarCorrection>,
+            windowStartMillis: Long,
+            windowEndMillis: Long,
+        ): DigestAiResult {
+            callCount += 1
+            return nextResult
+        }
+    }
+
+    private class RecordingDegradedLogger : DegradedEventLogger {
+        val events = mutableListOf<Pair<String, String>>()
+        override fun warn(tag: String, message: String) {
+            events.add(tag to message)
+        }
+    }
+
+    private class FakeWeeklyDigestRepository : WeeklyDigestRepository {
+        val digests = MutableStateFlow<List<WeeklyMistakeDigest>>(emptyList())
+        private var nextId = 1L
+
+        override fun observeAllDigests(): Flow<List<WeeklyMistakeDigest>> = digests
+        override suspend fun getAllDigests(): List<WeeklyMistakeDigest> = digests.value
+        override suspend fun getLatestDigest(): WeeklyMistakeDigest? = digests.value.firstOrNull()
+        override suspend fun saveDigest(digest: WeeklyMistakeDigest): WeeklyMistakeDigest {
+            val saved = digest.copy(id = nextId++)
+            digests.value = listOf(saved) + digests.value
+            return saved
+        }
+        override suspend fun deleteAllDigests() {
+            digests.value = emptyList()
+        }
+    }
 
     private class FakeJournalRepository : JournalRepository {
         val entries = MutableStateFlow<List<DiaryEntry>>(emptyList())
