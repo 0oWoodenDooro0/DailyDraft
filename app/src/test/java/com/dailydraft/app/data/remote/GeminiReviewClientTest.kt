@@ -53,10 +53,12 @@ class GeminiReviewClientTest {
             .writeTimeout(2, TimeUnit.SECONDS)
             .build()
         client = GeminiReviewClient(
-            okHttpClient = okHttp,
+            transport = GeminiRestTransport(
+                okHttpClient = okHttp,
+                baseUrl = server.url("/").toString().trimEnd('/'),
+            ),
             apiKeyStore = apiKeyStore,
             modelSettingsRepository = settingsRepository,
-            baseUrl = server.url("/").toString().trimEnd('/'),
         )
     }
 
