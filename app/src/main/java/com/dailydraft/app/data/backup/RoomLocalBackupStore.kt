@@ -34,22 +34,23 @@ class RoomLocalBackupStore @Inject constructor(
     private val transactionRunner: TransactionRunner,
 ) : LocalBackupStore {
 
-    override suspend fun readSnapshot(): BackupDatabaseSnapshot {
-        val entries = diaryEntryDao.getAllEntries().map { it.toBackup() }
-        val reviews = reviewDao.getAllReviews().map { it.toBackup() }
-        val vocabItems = vocabularyDao.getAllItems().map { it.toBackup() }
-        val vocabUsages = vocabularyDao.getAllUsages().map { it.toBackup() }
-        val weeklyDigests = weeklyDigestDao.getAllDigests()
-            .sortedWith(compareBy<WeeklyMistakeDigestEntity> { it.createdAt }.thenBy { it.id })
-            .map { it.toBackup() }
-        return BackupDatabaseSnapshot(
-            diaryEntries = entries,
-            reviews = reviews,
-            vocabularyItems = vocabItems,
-            vocabularyUsages = vocabUsages,
-            weeklyDigests = weeklyDigests,
-        )
-    }
+    override suspend fun readSnapshot(): BackupDatabaseSnapshot =
+        transactionRunner.runInTransaction {
+            val entries = diaryEntryDao.getAllEntries().map { it.toBackup() }
+            val reviews = reviewDao.getAllReviews().map { it.toBackup() }
+            val vocabItems = vocabularyDao.getAllItems().map { it.toBackup() }
+            val vocabUsages = vocabularyDao.getAllUsages().map { it.toBackup() }
+            val weeklyDigests = weeklyDigestDao.getAllDigests()
+                .sortedWith(compareBy<WeeklyMistakeDigestEntity> { it.createdAt }.thenBy { it.id })
+                .map { it.toBackup() }
+            BackupDatabaseSnapshot(
+                diaryEntries = entries,
+                reviews = reviews,
+                vocabularyItems = vocabItems,
+                vocabularyUsages = vocabUsages,
+                weeklyDigests = weeklyDigests,
+            )
+        }
 
     override suspend fun replaceAll(document: LocalBackupDocument) {
         val entries = document.diaryEntries.map { it.toEntity() }

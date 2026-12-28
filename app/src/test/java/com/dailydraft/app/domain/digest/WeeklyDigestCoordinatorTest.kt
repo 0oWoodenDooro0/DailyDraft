@@ -223,6 +223,68 @@ class WeeklyDigestCoordinatorTest {
         coordinator.generateWeeklyDigest()
     }
 
+    @Test
+    fun unexpectedExceptionFallsBackAndLogsSimpleNameWithoutMessage() = runTest {
+        val journalRepo = FakeJournalRepository().apply {
+            entries.value = listOf(entry(id = 1L, createdAt = windowStartMillis + 100L))
+        }
+        val reviewRepo = FakeReviewRepository().apply {
+            reviews.value = listOf(
+                review(id = 1L, entryId = 1L, createdAt = windowStartMillis + 200L, corrections = listOf(correction("a", "b", "Articles"))),
+            )
+        }
+        val digestRepo = FakeWeeklyDigestRepository()
+        val aiClient = FakeDigestAiClient(throwable = IllegalStateException("secret detail AIzaSy123"))
+        val logger = RecordingDegradedLogger()
+
+        val coordinator = WeeklyDigestCoordinator(
+            journalRepository = journalRepo,
+            reviewRepository = reviewRepo,
+            weeklyDigestRepository = digestRepo,
+            digestAiClient = aiClient,
+            degradedEventLogger = logger,
+            clock = clock,
+            zoneId = zoneId,
+        )
+
+        val result = coordinator.generateWeeklyDigest()
+
+        assertTrue(result is DigestGenerationResult.DegradedFallback)
+        assertEquals(1, logger.events.size)
+        val (_, message) = logger.events.first()
+        assertTrue("Expected status=DEGRADED in log: $message", message.contains("status=DEGRADED"))
+        assertTrue("Expected exception simple name in log: $message", message.contains("exception=IllegalStateException"))
+        assertFalse("Exception message must not be logged: $message", message.contains("secret detail"))
+        assertFalse("Exception message must not be logged: $message", message.contains("AIzaSy123"))
+    }
+
+    @Test(expected = AssertionError::class)
+    fun rethrowsFatalErrorWithoutFallbackOrLogging() = runTest {
+        val journalRepo = FakeJournalRepository().apply {
+            entries.value = listOf(entry(id = 1L, createdAt = windowStartMillis + 100L))
+        }
+        val reviewRepo = FakeReviewRepository().apply {
+            reviews.value = listOf(
+                review(id = 1L, entryId = 1L, createdAt = windowStartMillis + 200L, corrections = listOf(correction("a", "b", "Articles"))),
+            )
+        }
+        val digestRepo = FakeWeeklyDigestRepository()
+        val aiClient = FakeDigestAiClient(throwable = AssertionError("fatal error"))
+        val logger = RecordingDegradedLogger()
+
+        val coordinator = WeeklyDigestCoordinator(
+            journalRepository = journalRepo,
+            reviewRepository = reviewRepo,
+            weeklyDigestRepository = digestRepo,
+            digestAiClient = aiClient,
+            degradedEventLogger = logger,
+            clock = clock,
+            zoneId = zoneId,
+        )
+
+        coordinator.generateWeeklyDigest()
+    }
+
     private fun entry(id: Long, createdAt: Long) = DiaryEntry(
         id = id,
         body = "Entry $id",

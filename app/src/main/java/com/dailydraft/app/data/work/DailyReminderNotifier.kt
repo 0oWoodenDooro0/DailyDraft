@@ -43,7 +43,7 @@ class AndroidDailyReminderNotifier @Inject constructor(
     override fun showDailyReminderNotification(): Boolean {
         ensureChannel()
 
-        if (!hasPostNotificationsPermission()) {
+        if (!hasPostNotificationsPermission(context)) {
             degradedEventLogger.warn(
                 LOG_TAG,
                 "status=DEGRADED event=daily_reminder_notification cause=missing_post_notifications_permission",
@@ -91,16 +91,6 @@ class AndroidDailyReminderNotifier @Inject constructor(
         }
     }
 
-    private fun hasPostNotificationsPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            return true
-        }
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
     companion object {
         const val CHANNEL_ID: String = "daily_writing_reminder"
         const val NOTIFICATION_ID: Int = 1001
@@ -113,4 +103,14 @@ class AndroidDailyReminderNotifier @Inject constructor(
             "Take a few minutes to write today's diary entry."
         private const val LOG_TAG: String = "DailyReminder"
     }
+}
+
+fun hasPostNotificationsPermission(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        return true
+    }
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+    ) == PackageManager.PERMISSION_GRANTED
 }

@@ -1,6 +1,7 @@
 package com.dailydraft.app.data.local
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
@@ -80,6 +81,16 @@ class WeeklyDigestDaoTest {
         dao.deleteAllDigests()
         assertNull(dao.getLatestDigest())
         assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.getAllDigests())
+    }
+
+    @Test(expected = SQLiteConstraintException::class)
+    fun insertDigestsAbortsOnDuplicateId() = runTest {
+        dao.insertDigests(
+            listOf(digest(id = 200L, createdAt = 1_000L, isAi = false, modelId = null)),
+        )
+        dao.insertDigests(
+            listOf(digest(id = 200L, createdAt = 2_000L, isAi = true, modelId = "model-dup")),
+        )
     }
 
     private fun digest(

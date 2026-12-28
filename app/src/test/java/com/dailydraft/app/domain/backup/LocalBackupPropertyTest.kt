@@ -7,8 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.backup.RoomLocalBackupStore
 import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.repository.EncryptedApiKeyStore
+import com.dailydraft.app.data.repository.RoomWeeklyDigestRepository
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.EncryptedPayload
+import com.dailydraft.app.domain.digest.MistakePattern
+import com.dailydraft.app.domain.digest.PracticeSentence
 import com.dailydraft.app.domain.model.GrammarCorrection
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.ReminderSettings
@@ -57,6 +60,7 @@ class LocalBackupPropertyTest {
     private lateinit var context: Context
     private lateinit var database: DailyDraftDatabase
     private lateinit var store: RoomLocalBackupStore
+    private lateinit var weeklyDigestRepository: RoomWeeklyDigestRepository
     private lateinit var apiKeyStore: EncryptedApiKeyStore
 
     private val zoneId: ZoneId = ZoneId.of("Asia/Taipei")
@@ -80,6 +84,7 @@ class LocalBackupPropertyTest {
             weeklyDigestDao = database.weeklyDigestDao(),
             transactionRunner = transactionRunner,
         )
+        weeklyDigestRepository = RoomWeeklyDigestRepository(database.weeklyDigestDao())
         val prefs = context.getSharedPreferences("prop_test_secure_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         apiKeyStore = EncryptedApiKeyStore(prefs, ReverseFakeCipher())
@@ -164,6 +169,18 @@ class LocalBackupPropertyTest {
 
             val reExportedJson = coordinator.exportBackupJson()
             assertEquals("Trial $trial: re-exported JSON drifted after round-trip", exportedJson, reExportedJson)
+            val decodedDigests = weeklyDigestRepository.getAllDigests()
+            assertEquals("Trial $trial: decoded digest count mismatch", doc.weeklyDigests.size, decodedDigests.size)
+            val expectedPatternsById = doc.weeklyDigests.associate {
+                it.id to json.decodeFromString<List<MistakePattern>>(it.patternsJson)
+            }
+            for (decoded in decodedDigests) {
+                assertEquals(
+                    "Trial $trial: restored digest ${decoded.id} patterns mismatch",
+                    expectedPatternsById[decoded.id],
+                    decoded.patterns,
+                )
+            }
             assertEquals(
                 "Trial $trial: model settings not restored",
                 ReviewSettings(doc.settings.standardModelId, doc.settings.deeperModelId),
@@ -353,7 +370,28 @@ class LocalBackupPropertyTest {
                 sourceCorrectionCount = random.nextInt(0, 40),
                 isAiGenerated = isAi,
                 modelId = if (isAi) "gemini-3.5-flash-lite" else null,
-                patternsJson = if (isAi) """[{"title":"Articles","count":2}]""" else "[]",
+                patternsJson = if (isAi) {
+                    json.encodeToString(
+                        listOf(
+                            MistakePattern(
+                                title = "Articles",
+                                category = "Articles",
+                                occurrenceCount = 2,
+                                summary = "Missing articles before singular nouns.",
+                                examples = listOf("buy book -> buy a book"),
+                                practiceSentences = listOf(
+                                    PracticeSentence(
+                                        prompt = "I read book in the morning.",
+                                        suggestedCorrection = "I read a book in the morning.",
+                                        focusNote = "Use 'a' before singular countable nouns.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                } else {
+                    "[]"
+                },
                 createdAt = start + 8L * 86_400_000L,
             )
         }
@@ -412,6 +450,17 @@ class LocalBackupPropertyTest {
             mutations.add(
                 doc.copy(
                     weeklyDigests = listOf(first.copy(sourceEntryCount = -1)) + doc.weeklyDigests.drop(1),
+                ),
+            )
+            val badPatternJson = listOf(
+                """[{"title":"Articles","count":2}]""",
+                """[{"title":" ","category":"Articles","occurrenceCount":1,"summary":"Sum","examples":[],"practiceSentences":[]}]""",
+                """[{"title":"Articles","category":"Articles","occurrenceCount":0,"summary":"Sum","examples":[],"practiceSentences":[]}]""",
+                """[{"title":"Articles","category":"Articles","occurrenceCount":1,"summary":"Sum","examples":[],"practiceSentences":[{"prompt":"","suggestedCorrection":"Fix","focusNote":"Note"}]}]""",
+            )[random.nextInt(4)]
+            mutations.add(
+                doc.copy(
+                    weeklyDigests = listOf(first.copy(patternsJson = badPatternJson)) + doc.weeklyDigests.drop(1),
                 ),
             )
         }

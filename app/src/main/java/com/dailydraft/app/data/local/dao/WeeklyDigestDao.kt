@@ -22,7 +22,7 @@ interface WeeklyDigestDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDigest(digest: WeeklyMistakeDigestEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertDigests(digests: List<WeeklyMistakeDigestEntity>)
 
     @Query("DELETE FROM weekly_digests")

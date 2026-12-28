@@ -14,3 +14,9 @@ data class Review(
     val dailyFocus: String,
     val createdAt: Long,
 )
+
+fun Iterable<Review>.latestReviewByEntryId(): Map<Long, Review> =
+    groupBy { it.entryId }
+        .mapValues { (_, entryReviews) ->
+            entryReviews.maxWith(compareBy<Review> { it.createdAt }.thenBy { it.id })
+        }

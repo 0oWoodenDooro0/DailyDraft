@@ -2,6 +2,7 @@ package com.dailydraft.app.domain.backup
 
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.Review
+import com.dailydraft.app.domain.model.latestReviewByEntryId
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,11 +20,7 @@ object PlainTextDiaryExporter {
         exportedAtMillis: Long? = null,
     ): String {
         val sortedEntries = entries.sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
-        val latestReviewByEntryId = reviews
-            .groupBy { it.entryId }
-            .mapValues { (_, entryReviews) ->
-                entryReviews.maxWith(compareBy<Review> { it.createdAt }.thenBy { it.id })
-            }
+        val latestReviewByEntryId = reviews.latestReviewByEntryId()
 
         return buildString {
             appendLine("DailyDraft Diary Export")

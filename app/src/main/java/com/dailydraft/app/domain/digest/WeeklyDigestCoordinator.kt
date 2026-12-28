@@ -2,8 +2,8 @@ package com.dailydraft.app.domain.digest
 
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.GrammarCorrection
-import com.dailydraft.app.domain.model.Review
 import com.dailydraft.app.domain.model.ReviewAiError
+import com.dailydraft.app.domain.model.latestReviewByEntryId
 import com.dailydraft.app.domain.repository.JournalRepository
 import com.dailydraft.app.domain.repository.ReviewRepository
 import com.dailydraft.app.domain.repository.WeeklyDigestRepository
@@ -43,11 +43,7 @@ class WeeklyDigestCoordinator(
         val entries = journalRepository.observeEntries().first()
         val reviews = reviewRepository.observeAllReviews().first()
 
-        val latestReviewByEntryId = reviews
-            .groupBy { it.entryId }
-            .mapValues { (_, entryReviews) ->
-                entryReviews.maxWith(compareBy<Review> { it.createdAt }.thenBy { it.id })
-            }
+        val latestReviewByEntryId = reviews.latestReviewByEntryId()
 
         val windowEntries = entries
             .filter { it.createdAt in windowStartMillis..windowEndMillis }
@@ -67,6 +63,7 @@ class WeeklyDigestCoordinator(
             return DigestGenerationResult.EmptyWindow
         }
 
+        var caughtExceptionType: String? = null
         val aiResult = try {
             digestAiClient.generateDigest(
                 corrections = corrections,
@@ -75,7 +72,8 @@ class WeeklyDigestCoordinator(
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            caughtExceptionType = e::class.simpleName ?: "Exception"
             DigestAiResult.Failure(
                 ReviewAiError.UnknownError(
                     detail = "Unexpected error during digest generation",
@@ -101,9 +99,10 @@ class WeeklyDigestCoordinator(
             }
             is DigestAiResult.Failure -> {
                 val error = aiResult.error
+                val exceptionSuffix = caughtExceptionType?.let { " exception=$it" }.orEmpty()
                 degradedEventLogger.warn(
                     LOG_TAG,
-                    "status=DEGRADED event=weekly_digest_fallback cause=${errorCauseTag(error)} " +
+                    "status=DEGRADED event=weekly_digest_fallback cause=${errorCauseTag(error)}$exceptionSuffix " +
                         "corrections=${corrections.size} entries=$sourceEntryCount",
                 )
                 val fallback = LocalDigestFallbackBuilder.build(

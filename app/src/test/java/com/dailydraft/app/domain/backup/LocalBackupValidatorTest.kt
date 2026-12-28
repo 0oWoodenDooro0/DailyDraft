@@ -1,5 +1,8 @@
 package com.dailydraft.app.domain.backup
 
+import com.dailydraft.app.domain.digest.MistakePattern
+import com.dailydraft.app.domain.digest.PracticeSentence
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -189,6 +192,62 @@ class LocalBackupValidatorTest {
         assertInvalid(base.copy(weeklyDigests = listOf(base.weeklyDigests[0].copy(patternsJson = "{}"))))
     }
 
+    @Test
+    fun rejectsMalformedOrIncompleteMistakePatternsJson() {
+        val base = validDocument()
+        val validPattern = MistakePattern(
+            title = "Articles",
+            category = "Articles",
+            occurrenceCount = 2,
+            summary = "Watch missing definite and indefinite articles.",
+            examples = listOf("buy book -> buy a book"),
+            practiceSentences = listOf(
+                PracticeSentence(
+                    prompt = "I bought book yesterday.",
+                    suggestedCorrection = "I bought a book yesterday.",
+                    focusNote = "Use 'a' before singular countable nouns.",
+                ),
+            ),
+        )
+        val json = Json { encodeDefaults = true }
+        val badPatternsPayloads = listOf(
+            """[{"title":"Articles","count":2}]""",
+            """[{"title":"Articles"}]""",
+            """["not-an-object"]""",
+            json.encodeToString(listOf(validPattern.copy(title = "  "))),
+            json.encodeToString(listOf(validPattern.copy(category = ""))),
+            json.encodeToString(listOf(validPattern.copy(summary = "\n\t"))),
+            json.encodeToString(listOf(validPattern.copy(occurrenceCount = 0))),
+            json.encodeToString(listOf(validPattern.copy(occurrenceCount = -3))),
+            json.encodeToString(
+                listOf(
+                    validPattern.copy(
+                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(prompt = " ")),
+                    ),
+                ),
+            ),
+            json.encodeToString(
+                listOf(
+                    validPattern.copy(
+                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(suggestedCorrection = "")),
+                    ),
+                ),
+            ),
+            json.encodeToString(
+                listOf(
+                    validPattern.copy(
+                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(focusNote = "   ")),
+                    ),
+                ),
+            ),
+        )
+        for (payload in badPatternsPayloads) {
+            val mutated = base.copy(weeklyDigests = listOf(base.weeklyDigests[0].copy(patternsJson = payload)))
+            val result = LocalBackupValidator.validate(mutated)
+            assertTrue("Expected invalid for patternsJson=$payload, got $result", result is BackupValidationResult.Invalid)
+        }
+    }
+
     private fun assertInvalid(document: LocalBackupDocument) {
         val result = LocalBackupValidator.validate(document)
         assertTrue("Expected invalid for $document, got $result", result is BackupValidationResult.Invalid)
@@ -277,9 +336,26 @@ class LocalBackupValidatorTest {
                     windowEndMillis = 1_735_000_000_000L,
                     sourceEntryCount = 2,
                     sourceCorrectionCount = 3,
-                    isAiGenerated = false,
-                    modelId = null,
-                    patternsJson = "[]",
+                    isAiGenerated = true,
+                    modelId = "gemini-3.5-flash-lite",
+                    patternsJson = Json { encodeDefaults = true }.encodeToString(
+                        listOf(
+                            MistakePattern(
+                                title = "Articles",
+                                category = "Articles",
+                                occurrenceCount = 2,
+                                summary = "Missing articles before singular nouns.",
+                                examples = listOf("buy book -> buy a book"),
+                                practiceSentences = listOf(
+                                    PracticeSentence(
+                                        prompt = "I read book yesterday.",
+                                        suggestedCorrection = "I read a book yesterday.",
+                                        focusNote = "Add indefinite article 'a'.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
                     createdAt = 1_735_000_000_000L,
                 ),
             ),

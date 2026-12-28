@@ -5,6 +5,9 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.local.DailyDraftDatabase
+import com.dailydraft.app.data.local.dao.DiaryEntryDao
+import com.dailydraft.app.data.local.dao.ReviewDao
+import com.dailydraft.app.data.local.dao.VocabularyDao
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
@@ -18,11 +21,14 @@ import com.dailydraft.app.domain.backup.BackupVocabularyItem
 import com.dailydraft.app.domain.backup.BackupVocabularyUsage
 import com.dailydraft.app.domain.backup.BackupWeeklyDigest
 import com.dailydraft.app.domain.backup.LocalBackupDocument
+import com.dailydraft.app.domain.digest.MistakePattern
+import com.dailydraft.app.domain.digest.PracticeSentence
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.review.TransactionRunner
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -168,6 +174,66 @@ class RoomLocalBackupStoreTest {
         assertEquals(listOf(10L, 11L), reviews.map { it.id })
     }
 
+    @Test
+    fun readSnapshotRunsAllDaoReadsInsideSingleTransaction() = runTest {
+        seedOriginalDatabase()
+        var transactionCalls = 0
+        var readsInsideTransaction = 0
+        var insideTransaction = false
+        val trackingRunner = object : TransactionRunner {
+            override suspend fun <T> runInTransaction(block: suspend () -> T): T {
+                transactionCalls++
+                insideTransaction = true
+                return try {
+                    database.withTransaction(block)
+                } finally {
+                    insideTransaction = false
+                }
+            }
+        }
+        val realEntryDao = database.diaryEntryDao()
+        val realReviewDao = database.reviewDao()
+        val realVocabDao = database.vocabularyDao()
+        val realDigestDao = database.weeklyDigestDao()
+        val trackedStore = RoomLocalBackupStore(
+            diaryEntryDao = object : DiaryEntryDao by realEntryDao {
+                override suspend fun getAllEntries(): List<DiaryEntryEntity> {
+                    if (insideTransaction) readsInsideTransaction++
+                    return realEntryDao.getAllEntries()
+                }
+            },
+            reviewDao = object : ReviewDao by realReviewDao {
+                override suspend fun getAllReviews(): List<ReviewEntity> {
+                    if (insideTransaction) readsInsideTransaction++
+                    return realReviewDao.getAllReviews()
+                }
+            },
+            vocabularyDao = object : VocabularyDao by realVocabDao {
+                override suspend fun getAllItems(): List<VocabularyItemEntity> {
+                    if (insideTransaction) readsInsideTransaction++
+                    return realVocabDao.getAllItems()
+                }
+
+                override suspend fun getAllUsages(): List<VocabularyUsageEntity> {
+                    if (insideTransaction) readsInsideTransaction++
+                    return realVocabDao.getAllUsages()
+                }
+            },
+            weeklyDigestDao = object : WeeklyDigestDao by realDigestDao {
+                override suspend fun getAllDigests(): List<WeeklyMistakeDigestEntity> {
+                    if (insideTransaction) readsInsideTransaction++
+                    return realDigestDao.getAllDigests()
+                }
+            },
+            transactionRunner = trackingRunner,
+        )
+
+        val snapshot = trackedStore.readSnapshot()
+        assertEquals(2, snapshot.diaryEntries.size)
+        assertEquals(1, transactionCalls)
+        assertEquals(5, readsInsideTransaction)
+    }
+
     private suspend fun seedOriginalDatabase() {
         database.diaryEntryDao().insertEntries(
             listOf(
@@ -191,7 +257,34 @@ class RoomLocalBackupStoreTest {
         )
         database.weeklyDigestDao().insertDigests(
             listOf(
-                WeeklyMistakeDigestEntity(30L, 100L, 2_000L, 1, 2, true, "gemini-3.5-flash-lite", """[{"title":"Articles"}]""", 2_500L),
+                WeeklyMistakeDigestEntity(
+                    30L,
+                    100L,
+                    2_000L,
+                    1,
+                    2,
+                    true,
+                    "gemini-3.5-flash-lite",
+                    Json { encodeDefaults = true }.encodeToString(
+                        listOf(
+                            MistakePattern(
+                                title = "Articles",
+                                category = "Articles",
+                                occurrenceCount = 2,
+                                summary = "Missing articles before singular nouns.",
+                                examples = listOf("buy book -> buy a book"),
+                                practiceSentences = listOf(
+                                    PracticeSentence(
+                                        prompt = "I read book yesterday.",
+                                        suggestedCorrection = "I read a book yesterday.",
+                                        focusNote = "Add 'a'.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                    2_500L,
+                ),
             ),
         )
     }

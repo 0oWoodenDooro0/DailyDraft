@@ -1,5 +1,6 @@
 package com.dailydraft.app.domain.backup
 
+import com.dailydraft.app.domain.digest.MistakePattern
 import com.dailydraft.app.domain.model.GrammarCorrection
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.ReminderSettings
@@ -9,7 +10,6 @@ import com.dailydraft.app.domain.model.ReviewStatus
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 
 object LocalBackupValidator {
 
@@ -152,7 +152,7 @@ object LocalBackupValidator {
             if (digest.windowEndMillis < digest.windowStartMillis) {
                 return invalid("Weekly digest ${digest.id} has windowEndMillis before windowStartMillis.")
             }
-            if (!isJsonArray(digest.patternsJson)) {
+            if (!isValidPatternsJson(digest.patternsJson)) {
                 return invalid("Weekly digest ${digest.id} has malformed patternsJson.")
             }
         }
@@ -204,14 +204,26 @@ object LocalBackupValidator {
             false
         }
 
-    private fun isJsonArray(raw: String): Boolean =
-        try {
-            json.parseToJsonElement(raw) is JsonArray
+    private fun isValidPatternsJson(raw: String): Boolean {
+        val patterns = try {
+            json.decodeFromString<List<MistakePattern>>(raw)
         } catch (_: SerializationException) {
-            false
+            return false
         } catch (_: IllegalArgumentException) {
-            false
+            return false
         }
+        return patterns.all { pattern ->
+            pattern.title.isNotBlank() &&
+                pattern.category.isNotBlank() &&
+                pattern.summary.isNotBlank() &&
+                pattern.occurrenceCount >= 1 &&
+                pattern.practiceSentences.all { sentence ->
+                    sentence.prompt.isNotBlank() &&
+                        sentence.suggestedCorrection.isNotBlank() &&
+                        sentence.focusNote.isNotBlank()
+                }
+        }
+    }
 
     private fun invalid(reason: String): BackupValidationResult.Invalid =
         BackupValidationResult.Invalid(reason)

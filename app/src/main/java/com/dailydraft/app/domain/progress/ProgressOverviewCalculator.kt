@@ -2,6 +2,7 @@ package com.dailydraft.app.domain.progress
 
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.Review
+import com.dailydraft.app.domain.model.latestReviewByEntryId
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -25,11 +26,7 @@ object ProgressOverviewCalculator {
         val currentStreak = calculateCurrentStreak(activeDays, today)
         val longestStreak = calculateLongestStreak(activeDays)
 
-        val latestReviewByEntryId = reviews
-            .groupBy { it.entryId }
-            .mapValues { (_, entryReviews) ->
-                entryReviews.maxWith(compareBy<Review> { it.createdAt }.thenBy { it.id })
-            }
+        val latestReviewByEntryId = reviews.latestReviewByEntryId()
 
         val bandTrendPoints = entries
             .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
