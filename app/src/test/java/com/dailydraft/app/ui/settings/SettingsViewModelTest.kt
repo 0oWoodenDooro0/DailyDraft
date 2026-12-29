@@ -505,6 +505,76 @@ class SettingsViewModelTest {
             )
         }
 
+    @Test
+    fun confirmRestoreRefreshesPersistedSettingsWhenReminderPersistenceFails() =
+        runTest {
+            modelSettingsRepository =
+                FakeModelSettingsRepository(
+                    ReviewSettings(standardModelId = "old-std", deeperModelId = "old-deep"),
+                )
+            reminderSettingsRepository =
+                FakeReminderSettingsRepository(
+                    ReminderSettings(enabled = false, hour = 21, minute = 0),
+                ).apply {
+                    saveFailure = IllegalStateException("Failed to persist reminder settings.")
+                }
+            val doc =
+                LocalBackupValidatorTest.validDocument().copy(
+                    settings = BackupSettings("restored-std", "restored-deep", true, 7, 30),
+                )
+            documentIo.readable["content://partial-fail.json"] = LocalBackupValidator.encode(doc)
+            val viewModel = createViewModel()
+
+            viewModel.onBackupFileSelectedForRestore("content://partial-fail.json")
+            advanceUntilIdle()
+            viewModel.onConfirmRestore()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
+            assertEquals("restored-std", state.standardModelId)
+            assertEquals("restored-deep", state.deeperModelId)
+            assertFalse(state.reminderEnabled)
+            assertEquals(21, state.reminderHour)
+            assertEquals(0, state.reminderMinute)
+        }
+
+    @Test
+    fun confirmRestoreRefreshesReminderAndModelSettingsWhenSchedulingFails() =
+        runTest {
+            modelSettingsRepository =
+                FakeModelSettingsRepository(
+                    ReviewSettings(standardModelId = "old-std", deeperModelId = "old-deep"),
+                )
+            reminderSettingsRepository =
+                FakeReminderSettingsRepository(
+                    ReminderSettings(enabled = false, hour = 21, minute = 0),
+                )
+            reminderScheduler.scheduleFailure = IllegalStateException("WorkManager unavailable")
+            val doc =
+                LocalBackupValidatorTest.validDocument().copy(
+                    settings = BackupSettings("restored-std", "restored-deep", true, 7, 30),
+                )
+            documentIo.readable["content://schedule-fail.json"] = LocalBackupValidator.encode(doc)
+            val viewModel = createViewModel()
+
+            viewModel.onBackupFileSelectedForRestore("content://schedule-fail.json")
+            advanceUntilIdle()
+            viewModel.onConfirmRestore()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
+            assertEquals("restored-std", state.standardModelId)
+            assertEquals("restored-deep", state.deeperModelId)
+            assertTrue(state.reminderEnabled)
+            assertEquals(7, state.reminderHour)
+            assertEquals(30, state.reminderMinute)
+            assertEquals("07:30", state.reminderTimeFormatted)
+        }
+
     private class FakeBackupStore : LocalBackupStore {
         var snapshot = BackupDatabaseSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         var entries: List<DiaryEntry> = emptyList()
@@ -610,12 +680,14 @@ class SettingsViewModelTest {
         initial: ReminderSettings,
     ) : ReminderSettingsRepository {
         private val flow = MutableStateFlow(initial)
+        var saveFailure: Throwable? = null
 
         override fun observeReminderSettings(): Flow<ReminderSettings> = flow
 
         override fun getReminderSettings(): ReminderSettings = flow.value
 
         override fun saveReminderSettings(settings: ReminderSettings) {
+            saveFailure?.let { throw it }
             require(ReminderSettings.isValidTime(settings.hour, settings.minute)) {
                 "Reminder time out of range."
             }
@@ -627,8 +699,10 @@ class SettingsViewModelTest {
         val scheduledNext = mutableListOf<ReminderSettings>()
         val scheduledTomorrow = mutableListOf<ReminderSettings>()
         var cancelCount = 0
+        var scheduleFailure: Throwable? = null
 
         override fun scheduleNext(settings: ReminderSettings) {
+            scheduleFailure?.let { throw it }
             scheduledNext.add(settings)
         }
 
