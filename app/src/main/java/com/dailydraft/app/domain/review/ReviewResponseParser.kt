@@ -37,17 +37,7 @@ object ReviewResponseParser {
 
         val candidates = root["candidates"] as? JsonArray
         if (candidates.isNullOrEmpty()) {
-            val blockReason =
-                (root["promptFeedback"] as? JsonObject)
-                    ?.get("blockReason")
-                    ?.stringOrNull()
-            val reason =
-                if (!blockReason.isNullOrBlank()) {
-                    "Response was blocked ($blockReason)."
-                } else {
-                    "Response contained no candidates."
-                }
-            return failure(reason)
+            return noCandidatesFailure(root)
         }
 
         val candidate =
@@ -67,6 +57,25 @@ object ReviewResponseParser {
             parseObject(responseText)
                 ?: return failure("Structured review JSON is malformed or truncated.")
 
+        return parsePayload(payloadObject, modelId)
+    }
+
+    private fun noCandidatesFailure(root: JsonObject): ReviewAiResult {
+        val blockReason =
+            (root["promptFeedback"] as? JsonObject)
+                ?.get("blockReason")
+                ?.stringOrNull()
+        return if (!blockReason.isNullOrBlank()) {
+            failure("Response was blocked ($blockReason).")
+        } else {
+            failure("Response contained no candidates.")
+        }
+    }
+
+    private fun parsePayload(
+        payloadObject: JsonObject,
+        modelId: String,
+    ): ReviewAiResult {
         val grammarBand =
             parseBandScore(payloadObject, "grammarBand")
                 ?: return failure("grammarBand must be a number between 1.0 and 9.0 in 0.5 increments.")
