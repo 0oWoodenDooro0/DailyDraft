@@ -283,9 +283,3 @@ internal fun SectionHeader(
         )
     }
 }
-
-internal fun ReviewDepth.label(): String =
-    when (this) {
-        ReviewDepth.STANDARD -> "Standard"
-        ReviewDepth.DEEPER -> "Deeper"
-    }

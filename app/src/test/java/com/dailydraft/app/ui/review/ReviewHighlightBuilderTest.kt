@@ -14,10 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewHighlightBuilderTest {
-    private val highlightBg = Color(0xFFEEE8D5)
-    private val highlightText = Color(0xFF3F3A32)
-    private val selectedBg = Color(0xFFD6E4F0)
-    private val selectedText = Color(0xFF102A43)
+    private val colors =
+        HighlightColors(
+            highlightBg = Color(0xFFEEE8D5),
+            highlightText = Color(0xFF3F3A32),
+            selectedBg = Color(0xFFD6E4F0),
+            selectedText = Color(0xFF102A43),
+        )
 
     private fun correction(excerpt: String = "excerpt") =
         GrammarCorrection(
@@ -36,10 +39,7 @@ class ReviewHighlightBuilderTest {
         snapshot = snapshot,
         resolvedCorrections = resolved,
         selectedCorrectionIndex = selectedIndex,
-        highlightBg = highlightBg,
-        highlightText = highlightText,
-        selectedBg = selectedBg,
-        selectedText = selectedText,
+        colors = colors,
         onSelectCorrection = onSelect,
     )
 
@@ -179,15 +179,15 @@ class ReviewHighlightBuilderTest {
 
         val unselectedStyle = (links[0].item as LinkAnnotation.Clickable).styles?.style
         assertNotNull(unselectedStyle)
-        assertEquals(highlightBg, unselectedStyle!!.background)
-        assertEquals(highlightText, unselectedStyle.color)
+        assertEquals(colors.highlightBg, unselectedStyle!!.background)
+        assertEquals(colors.highlightText, unselectedStyle.color)
         assertEquals(TextDecoration.Underline, unselectedStyle.textDecoration)
         assertEquals(FontWeight.Normal, unselectedStyle.fontWeight)
 
         val selectedStyle = (links[1].item as LinkAnnotation.Clickable).styles?.style
         assertNotNull(selectedStyle)
-        assertEquals(selectedBg, selectedStyle!!.background)
-        assertEquals(selectedText, selectedStyle.color)
+        assertEquals(colors.selectedBg, selectedStyle!!.background)
+        assertEquals(colors.selectedText, selectedStyle.color)
         assertEquals(TextDecoration.Underline, selectedStyle.textDecoration)
         assertEquals(FontWeight.SemiBold, selectedStyle.fontWeight)
     }
