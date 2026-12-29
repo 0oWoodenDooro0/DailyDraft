@@ -46,6 +46,9 @@ class ReviewCoordinator
         private val degradedEventLogger: DegradedEventLogger,
         private val clock: Clock,
     ) {
+        // Intentional post-commit hook fault-isolation boundary: CancellationException is rethrown and
+        // fatal Errors propagate, while hook failures log a non-secret DEGRADED event without failing the review.
+        @Suppress("TooGenericExceptionCaught")
         suspend fun submitReview(
             entryId: Long,
             depth: ReviewDepth,

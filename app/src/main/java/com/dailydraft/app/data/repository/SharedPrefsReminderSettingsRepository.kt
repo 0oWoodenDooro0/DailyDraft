@@ -28,9 +28,7 @@ class SharedPrefsReminderSettingsRepository(
                 .putInt(KEY_HOUR, settings.hour)
                 .putInt(KEY_MINUTE, settings.minute)
                 .commit()
-        if (!saved) {
-            throw IllegalStateException("Failed to persist reminder settings.")
-        }
+        check(saved) { "Failed to persist reminder settings." }
 
         settingsFlow.value = settings
     }

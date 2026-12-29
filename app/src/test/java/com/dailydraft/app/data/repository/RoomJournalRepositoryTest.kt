@@ -179,11 +179,11 @@ class RoomJournalRepositoryTest {
                     ),
                 )
             val insertedUsage =
-                database.vocabularyDao().insertUsageIgnore(
+                database.vocabularyUsageDao().insertUsageIgnore(
                     VocabularyUsageEntity(vocabItemId = vocabId, entryId = entry.id, detectedAt = 4_000L),
                 )
             val duplicateUsage =
-                database.vocabularyDao().insertUsageIgnore(
+                database.vocabularyUsageDao().insertUsageIgnore(
                     VocabularyUsageEntity(vocabItemId = vocabId, entryId = entry.id, detectedAt = 5_000L),
                 )
             assertTrue(insertedUsage > 0L)
@@ -192,7 +192,7 @@ class RoomJournalRepositoryTest {
             // Deleting entry cascades reviews and usage, and sets vocabulary source links to null
             repository.deleteEntry(entry.id)
             assertNull(database.reviewDao().getReviewById(reviewId))
-            assertTrue(database.vocabularyDao().getUsagesForItem(vocabId).isEmpty())
+            assertTrue(database.vocabularyUsageDao().getUsagesForItem(vocabId).isEmpty())
             val survivingVocab = database.vocabularyDao().getItemById(vocabId)
             assertNotNull(survivingVocab)
             assertNull(survivingVocab!!.sourceEntryId)

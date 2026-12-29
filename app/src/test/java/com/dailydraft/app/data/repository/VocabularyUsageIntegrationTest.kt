@@ -2,6 +2,7 @@ package com.dailydraft.app.data.repository
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.vocab.RoomVocabularyUpgradeSaver
@@ -10,6 +11,7 @@ import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.Review
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.domain.model.VocabularyUpgrade
+import com.dailydraft.app.domain.review.TransactionRunner
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -55,7 +57,16 @@ class VocabularyUsageIntegrationTest {
                 .build()
         journalRepository = RoomJournalRepository(database.diaryEntryDao())
         reviewRepository = RoomReviewRepository(database.reviewDao())
-        vocabularyRepository = RoomVocabularyRepository(database.vocabularyDao())
+        val transactionRunner =
+            object : TransactionRunner {
+                override suspend fun <T> runInTransaction(block: suspend () -> T): T = database.withTransaction(block)
+            }
+        vocabularyRepository =
+            RoomVocabularyRepository(
+                vocabularyDao = database.vocabularyDao(),
+                vocabularyUsageDao = database.vocabularyUsageDao(),
+                transactionRunner = transactionRunner,
+            )
         upgradeSaver = RoomVocabularyUpgradeSaver(vocabularyRepository, mutableClock)
         usageHook = VocabularyUsageReviewHook(vocabularyRepository, mutableClock)
     }

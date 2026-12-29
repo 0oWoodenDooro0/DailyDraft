@@ -2,11 +2,12 @@ package com.dailydraft.app.data.backup
 
 import android.content.Context
 import android.net.Uri
+import com.dailydraft.app.di.IoDispatcher
 import com.dailydraft.app.domain.backup.BackupDocumentIo
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -22,12 +23,16 @@ class AndroidDocumentIo
     constructor(
         @ApplicationContext private val context: Context,
         private val degradedEventLogger: DegradedEventLogger,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : BackupDocumentIo {
+        // Intentional DocumentProvider fault-isolation boundary: CancellationException is rethrown and
+        // fatal Errors propagate, while unexpected provider failures log a non-secret DEGRADED event.
+        @Suppress("TooGenericExceptionCaught")
         override suspend fun writeText(
             uriString: String,
             content: String,
         ): Result<Unit> =
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 try {
                     val uri = Uri.parse(uriString)
                     val outputStream =
@@ -50,8 +55,11 @@ class AndroidDocumentIo
                 }
             }
 
+        // Intentional DocumentProvider fault-isolation boundary: CancellationException is rethrown and
+        // fatal Errors propagate, while unexpected provider failures log a non-secret DEGRADED event.
+        @Suppress("TooGenericExceptionCaught")
         override suspend fun readText(uriString: String): Result<String> =
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 try {
                     val uri = Uri.parse(uriString)
                     val inputStream =
@@ -66,8 +74,8 @@ class AndroidDocumentIo
                                 val read = stream.read(buffer)
                                 if (read == -1) break
                                 total += read
-                                if (total > MAX_BACKUP_BYTES) {
-                                    throw IllegalArgumentException("Backup file exceeds the 25 MB safety limit.")
+                                require(total <= MAX_BACKUP_BYTES) {
+                                    "Backup file exceeds the 25 MB safety limit."
                                 }
                                 out.write(buffer, 0, read)
                             }
