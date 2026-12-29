@@ -35,30 +35,27 @@ internal fun HighlightedSnapshotCard(
     selectedCorrectionIndex: Int?,
     onSelectCorrection: (Int?) -> Unit,
 ) {
-    val highlightBg = MaterialTheme.colorScheme.secondaryContainer
-    val highlightText = MaterialTheme.colorScheme.onSecondaryContainer
-    val selectedBg = MaterialTheme.colorScheme.primaryContainer
-    val selectedText = MaterialTheme.colorScheme.onPrimaryContainer
+    val highlightColors =
+        HighlightColors(
+            highlightBg = MaterialTheme.colorScheme.secondaryContainer,
+            highlightText = MaterialTheme.colorScheme.onSecondaryContainer,
+            selectedBg = MaterialTheme.colorScheme.primaryContainer,
+            selectedText = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
 
     val annotatedText =
         remember(
             snapshot,
             resolvedCorrections,
             selectedCorrectionIndex,
-            highlightBg,
-            highlightText,
-            selectedBg,
-            selectedText,
+            highlightColors,
             onSelectCorrection,
         ) {
             buildHighlightedSnapshot(
                 snapshot = snapshot,
                 resolvedCorrections = resolvedCorrections,
                 selectedCorrectionIndex = selectedCorrectionIndex,
-                highlightBg = highlightBg,
-                highlightText = highlightText,
-                selectedBg = selectedBg,
-                selectedText = selectedText,
+                colors = highlightColors,
                 onSelectCorrection = onSelectCorrection,
             )
         }
@@ -91,14 +88,18 @@ internal fun HighlightedSnapshotCard(
     }
 }
 
+internal data class HighlightColors(
+    val highlightBg: Color,
+    val highlightText: Color,
+    val selectedBg: Color,
+    val selectedText: Color,
+)
+
 internal fun buildHighlightedSnapshot(
     snapshot: String,
     resolvedCorrections: List<ResolvedGrammarCorrection>,
     selectedCorrectionIndex: Int?,
-    highlightBg: Color,
-    highlightText: Color,
-    selectedBg: Color,
-    selectedText: Color,
+    colors: HighlightColors,
     onSelectCorrection: (Int?) -> Unit,
 ): AnnotatedString =
     buildAnnotatedString {
@@ -121,8 +122,8 @@ internal fun buildHighlightedSnapshot(
             val isSelected = correctionIndex == selectedCorrectionIndex
             val style =
                 SpanStyle(
-                    background = if (isSelected) selectedBg else highlightBg,
-                    color = if (isSelected) selectedText else highlightText,
+                    background = if (isSelected) colors.selectedBg else colors.highlightBg,
+                    color = if (isSelected) colors.selectedText else colors.highlightText,
                     textDecoration = TextDecoration.Underline,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 )
