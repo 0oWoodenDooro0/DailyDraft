@@ -1,7 +1,5 @@
 package com.dailydraft.app.ui.insights
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,15 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,16 +27,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.dailydraft.app.domain.digest.MistakePattern
-import com.dailydraft.app.domain.digest.PracticeSentence
 import com.dailydraft.app.domain.digest.WeeklyMistakeDigest
 import java.time.Instant
 import java.time.ZoneId
@@ -263,12 +251,6 @@ private fun DigestContentCard(
     isGenerating: Boolean,
     onRetryWithAi: () -> Unit,
 ) {
-    val correctionLabel = if (digest.sourceCorrectionCount == 1) "correction" else "corrections"
-    val entryLabel = if (digest.sourceEntryCount == 1) "entry" else "entries"
-    val dateRange =
-        "${formatShortDate(digest.windowStartMillis, zoneId)} – " +
-            formatShortDate(digest.windowEndMillis, zoneId)
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors =
@@ -283,84 +265,13 @@ private fun DigestContentCard(
                     .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = dateRange,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text =
-                            "${digest.sourceCorrectionCount} $correctionLabel from " +
-                                "${digest.sourceEntryCount} $entryLabel",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (digest.isAiGenerated) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            text = digest.modelId ?: "AI Digest",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                } else {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CloudOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = "Offline Summary",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                        }
-                    }
-                }
-            }
-
+            DigestHeaderRow(digest = digest, zoneId = zoneId)
             if (!digest.isAiGenerated) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "AI practice sentences unavailable offline.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onRetryWithAi,
-                        enabled = !isGenerating,
-                    ) {
-                        Text("Retry with AI")
-                    }
-                }
+                OfflineRetryRow(
+                    isGenerating = isGenerating,
+                    onRetryWithAi = onRetryWithAi,
+                )
             }
-
             digest.patterns.forEachIndexed { index, pattern ->
                 MistakePatternCard(
                     digestId = digest.id,
@@ -373,164 +284,106 @@ private fun DigestContentCard(
 }
 
 @Composable
-private fun MistakePatternCard(
-    digestId: Long,
-    patternIndex: Int,
-    pattern: MistakePattern,
+private fun DigestHeaderRow(
+    digest: WeeklyMistakeDigest,
+    zoneId: ZoneId,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Text(
-                        text = pattern.category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-                Text(
-                    text = "${pattern.occurrenceCount}×",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+    val correctionLabel = if (digest.sourceCorrectionCount == 1) "correction" else "corrections"
+    val entryLabel = if (digest.sourceEntryCount == 1) "entry" else "entries"
+    val dateRange =
+        "${formatShortDate(digest.windowStartMillis, zoneId)} – " +
+            formatShortDate(digest.windowEndMillis, zoneId)
 
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = pattern.title,
+                text = dateRange,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = pattern.summary,
-                style = MaterialTheme.typography.bodyMedium,
+                text =
+                    "${digest.sourceCorrectionCount} $correctionLabel from " +
+                        "${digest.sourceEntryCount} $entryLabel",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        DigestSourceBadge(
+            isAiGenerated = digest.isAiGenerated,
+            modelId = digest.modelId,
+        )
+    }
+}
 
-            if (pattern.examples.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "From your writing",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    pattern.examples.forEach { example ->
-                        Text(
-                            text = "• $example",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-
-            if (pattern.practiceSentences.isNotEmpty()) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                Text(
-                    text = "Practice sentences",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+@Composable
+private fun DigestSourceBadge(
+    isAiGenerated: Boolean,
+    modelId: String?,
+) {
+    if (isAiGenerated) {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Text(
+                text = modelId ?: "AI Digest",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    } else {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(12.dp),
                 )
-                pattern.practiceSentences.forEachIndexed { sentenceIndex, sentence ->
-                    PracticeSentenceItem(
-                        key = "$digestId-$patternIndex-$sentenceIndex",
-                        sentence = sentence,
-                    )
-                }
+                Text(
+                    text = "Offline Summary",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PracticeSentenceItem(
-    key: String,
-    sentence: PracticeSentence,
+private fun OfflineRetryRow(
+    isGenerating: Boolean,
+    onRetryWithAi: () -> Unit,
 ) {
-    var expanded by remember(key) { mutableStateOf(false) }
-
-    Surface(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded },
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Text(
+            text = "AI practice sentences unavailable offline.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onRetryWithAi,
+            enabled = !isGenerating,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    text = sentence.prompt,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector =
-                        if (expanded) {
-                            Icons.Outlined.ExpandLess
-                        } else {
-                            Icons.Outlined.ExpandMore
-                        },
-                    contentDescription = if (expanded) "Hide answer" else "Show answer",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier =
-                        Modifier
-                            .padding(start = 8.dp)
-                            .size(18.dp),
-                )
-            }
-            Text(
-                text = if (expanded) "Tap to hide answer" else "Tap to reveal correction",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier.padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = sentence.suggestedCorrection,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = sentence.focusNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Text("Retry with AI")
         }
     }
 }

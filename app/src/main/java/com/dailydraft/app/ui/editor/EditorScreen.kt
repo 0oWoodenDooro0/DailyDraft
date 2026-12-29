@@ -180,45 +180,13 @@ fun EditorScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = dateLabel,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        val subtitle =
-                            when (uiState.saveState) {
-                                SaveState.SAVING -> "Saving…"
-                                SaveState.SAVED -> "Saved"
-                                SaveState.IDLE -> if (uiState.hasUnsavedChanges) "Editing" else "Draft"
-                            }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { showDepthDialog = true },
-                        enabled = canRequestReview,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Request IELTS review",
-                        )
-                    }
-                },
+            EditorTopBar(
+                dateLabel = dateLabel,
+                saveState = uiState.saveState,
+                hasUnsavedChanges = uiState.hasUnsavedChanges,
+                canRequestReview = canRequestReview,
+                onBack = onBack,
+                onOpenDepthDialog = { showDepthDialog = true },
             )
         },
         bottomBar = {
@@ -232,40 +200,106 @@ fun EditorScreen(
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState()),
-        ) {
-            dailyVocabularyPrompt()
+        EditorBodyContent(
+            uiState = uiState,
+            onBodyChanged = onBodyChanged,
+            dailyVocabularyPrompt = dailyVocabularyPrompt,
+            modifier = Modifier.padding(innerPadding),
+        )
+    }
+}
 
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = true)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-            ) {
-                if (uiState.body.isEmpty() && !uiState.isLoading) {
-                    Text(
-                        text = "Write freely about your day…",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                }
-                BasicTextField(
-                    value = uiState.body,
-                    onValueChange = onBodyChanged,
-                    modifier = Modifier.fillMaxSize(),
-                    textStyle =
-                        MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onBackground,
-                        ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorTopBar(
+    dateLabel: String,
+    saveState: SaveState,
+    hasUnsavedChanges: Boolean,
+    canRequestReview: Boolean,
+    onBack: () -> Unit,
+    onOpenDepthDialog: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            Column {
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                val subtitle =
+                    when (saveState) {
+                        SaveState.SAVING -> "Saving…"
+                        SaveState.SAVED -> "Saved"
+                        SaveState.IDLE -> if (hasUnsavedChanges) "Editing" else "Draft"
+                    }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                )
+            }
+        },
+        actions = {
+            IconButton(
+                onClick = onOpenDepthDialog,
+                enabled = canRequestReview,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = "Request IELTS review",
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditorBodyContent(
+    uiState: EditorUiState,
+    onBodyChanged: (String) -> Unit,
+    dailyVocabularyPrompt: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+    ) {
+        dailyVocabularyPrompt()
+
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = true)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            if (uiState.body.isEmpty() && !uiState.isLoading) {
+                Text(
+                    text = "Write freely about your day…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+            }
+            BasicTextField(
+                value = uiState.body,
+                onValueChange = onBodyChanged,
+                modifier = Modifier.fillMaxSize(),
+                textStyle =
+                    MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onBackground,
+                    ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            )
         }
     }
 }
@@ -298,39 +332,7 @@ fun DailyVocabularyPromptBar(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Daily Vocabulary Prompt",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (canSwap) {
-                    TextButton(
-                        onClick = onSwap,
-                        contentPadding =
-                            androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 8.dp,
-                                vertical = 0.dp,
-                            ),
-                        modifier = Modifier.height(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Swap",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
-                }
-            }
+            DailyPromptHeader(canSwap = canSwap, onSwap = onSwap)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -349,25 +351,68 @@ fun DailyVocabularyPromptBar(
                     )
                 }
             }
-            if (selectedItem != null) {
-                Column(
-                    modifier = Modifier.padding(top = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = selectedItem.explanation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (selectedItem.exampleSentence.isNotBlank()) {
-                        Text(
-                            text = "\"${selectedItem.exampleSentence}\"",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            selectedItem?.let { DailyPromptDetail(item = it) }
+        }
+    }
+}
+
+@Composable
+private fun DailyPromptHeader(
+    canSwap: Boolean,
+    onSwap: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Daily Vocabulary Prompt",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (canSwap) {
+            TextButton(
+                onClick = onSwap,
+                contentPadding =
+                    androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 0.dp,
+                    ),
+                modifier = Modifier.height(28.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Swap",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun DailyPromptDetail(item: VocabularyItem) {
+    Column(
+        modifier = Modifier.padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = item.explanation,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (item.exampleSentence.isNotBlank()) {
+            Text(
+                text = "\"${item.exampleSentence}\"",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
