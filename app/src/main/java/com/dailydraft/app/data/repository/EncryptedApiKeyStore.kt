@@ -5,6 +5,7 @@ import android.util.Base64
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.EncryptedPayload
 import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,7 @@ import java.security.GeneralSecurityException
 class EncryptedApiKeyStore(
     private val preferences: SharedPreferences,
     private val cipher: AesGcmCipher,
+    private val degradedEventLogger: DegradedEventLogger,
 ) : ApiKeyStore {
 
     private val hasKeyFlow = MutableStateFlow(hasStoredPayload())
@@ -31,11 +33,11 @@ class EncryptedApiKeyStore(
             )
             val decrypted = cipher.decrypt(payload)
             String(decrypted, Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-        } catch (_: GeneralSecurityException) {
-            clearApiKey()
+        } catch (e: GeneralSecurityException) {
+            resetCorruptedState(e, fallbackCause = "GeneralSecurityException")
             null
-        } catch (_: IllegalArgumentException) {
-            clearApiKey()
+        } catch (e: IllegalArgumentException) {
+            resetCorruptedState(e, fallbackCause = "IllegalArgumentException")
             null
         }
     }
@@ -71,11 +73,21 @@ class EncryptedApiKeyStore(
         hasKeyFlow.value = false
     }
 
+    private fun resetCorruptedState(exception: Exception, fallbackCause: String) {
+        clearApiKey()
+        val cause = exception::class.simpleName ?: fallbackCause
+        degradedEventLogger.warn(
+            LOG_TAG,
+            "status=\"DEGRADED\" component=\"EncryptedApiKeyStore\" event=\"keystore_ciphertext_reset\" cause=\"$cause\"",
+        )
+    }
+
     private fun hasStoredPayload(): Boolean =
         !preferences.getString(KEY_CIPHERTEXT, null).isNullOrEmpty() &&
             !preferences.getString(KEY_IV, null).isNullOrEmpty()
 
     companion object {
+        private const val LOG_TAG = "EncryptedApiKeyStore"
         const val PREFS_NAME = "dailydraft_secure_settings"
         const val KEY_CIPHERTEXT = "gemini_api_key_ciphertext"
         const val KEY_IV = "gemini_api_key_iv"

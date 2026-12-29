@@ -87,7 +87,11 @@ class LocalBackupPropertyTest {
         weeklyDigestRepository = RoomWeeklyDigestRepository(database.weeklyDigestDao())
         val prefs = context.getSharedPreferences("prop_test_secure_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
-        apiKeyStore = EncryptedApiKeyStore(prefs, ReverseFakeCipher())
+        apiKeyStore = EncryptedApiKeyStore(
+            preferences = prefs,
+            cipher = ReverseFakeCipher(),
+            degradedEventLogger = DegradedEventLogger { _, _ -> },
+        )
     }
 
     @After

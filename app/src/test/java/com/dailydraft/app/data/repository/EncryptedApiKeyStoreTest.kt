@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.EncryptedPayload
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -17,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,6 +29,7 @@ class EncryptedApiKeyStoreTest {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var cipher: SoftwareAesGcmCipher
+    private lateinit var degradedLogs: MutableList<Pair<String, String>>
     private lateinit var store: EncryptedApiKeyStore
 
     @Before
@@ -35,7 +38,14 @@ class EncryptedApiKeyStoreTest {
         prefs = context.getSharedPreferences(EncryptedApiKeyStore.PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         cipher = SoftwareAesGcmCipher()
-        store = EncryptedApiKeyStore(prefs, cipher)
+        degradedLogs = mutableListOf()
+        store = EncryptedApiKeyStore(
+            preferences = prefs,
+            cipher = cipher,
+            degradedEventLogger = DegradedEventLogger { tag, message ->
+                degradedLogs.add(tag to message)
+            },
+        )
     }
 
     @Test
@@ -60,6 +70,7 @@ class EncryptedApiKeyStoreTest {
         assertNotEquals(rawKey, ciphertextEntry)
 
         assertEquals(rawKey, store.getApiKey())
+        assertTrue(degradedLogs.isEmpty())
     }
 
     @Test
@@ -98,15 +109,70 @@ class EncryptedApiKeyStoreTest {
         assertNull(store.getApiKey())
         assertFalse(prefs.contains(EncryptedApiKeyStore.KEY_CIPHERTEXT))
         assertFalse(prefs.contains(EncryptedApiKeyStore.KEY_IV))
+        assertTrue(degradedLogs.isEmpty())
+    }
+
+    @Test
+    fun emitsNonSecretDegradedLogAndClearsStateWhenDecryptThrowsGeneralSecurityException() = runTest {
+        val rawKey = "AIzaSySecretKey-DoNotLog-98765"
+        assertTrue(store.saveApiKey(rawKey).isSuccess)
+        val storedCiphertext = requireNotNull(prefs.getString(EncryptedApiKeyStore.KEY_CIPHERTEXT, null))
+        val storedIv = requireNotNull(prefs.getString(EncryptedApiKeyStore.KEY_IV, null))
+
+        val sensitiveExceptionDetail = "sensitive-keystore-detail-$rawKey"
+        val failingCipher = object : AesGcmCipher {
+            override fun encrypt(plaintext: ByteArray): EncryptedPayload = cipher.encrypt(plaintext)
+            override fun decrypt(payload: EncryptedPayload): ByteArray {
+                throw AEADBadTagException(sensitiveExceptionDetail)
+            }
+        }
+        val failingStore = EncryptedApiKeyStore(
+            preferences = prefs,
+            cipher = failingCipher,
+            degradedEventLogger = DegradedEventLogger { tag, message ->
+                degradedLogs.add(tag to message)
+            },
+        )
+
+        assertNull(failingStore.getApiKey())
+        assertFalse(failingStore.hasApiKey())
+        assertFalse(failingStore.observeHasApiKey().first())
+        assertFalse(prefs.contains(EncryptedApiKeyStore.KEY_CIPHERTEXT))
+        assertFalse(prefs.contains(EncryptedApiKeyStore.KEY_IV))
+
+        assertEquals(1, degradedLogs.size)
+        val (tag, message) = degradedLogs.single()
+        assertEquals("EncryptedApiKeyStore", tag)
+        assertTrue(message.contains("status=\"DEGRADED\""))
+        assertTrue(message.contains("cause=\"AEADBadTagException\""))
+        assertFalse(tag.contains(rawKey))
+        assertFalse(message.contains(rawKey))
+        assertFalse(message.contains(storedCiphertext))
+        assertFalse(message.contains(storedIv))
+        assertFalse(message.contains(sensitiveExceptionDetail))
+
+        assertNull(failingStore.getApiKey())
+        assertEquals(1, degradedLogs.size)
     }
 
     @Test
     fun handlesCorruptedCiphertextGracefullyWithoutReturningGarbageOrKey() {
-        assertTrue(store.saveApiKey("real-key-value").isSuccess)
-        prefs.edit().putString(EncryptedApiKeyStore.KEY_CIPHERTEXT, "corrupted!!!").commit()
+        val rawKey = "real-key-value"
+        assertTrue(store.saveApiKey(rawKey).isSuccess)
+        val corruptedCiphertext = "corrupted!!!"
+        val storedIv = requireNotNull(prefs.getString(EncryptedApiKeyStore.KEY_IV, null))
+        prefs.edit().putString(EncryptedApiKeyStore.KEY_CIPHERTEXT, corruptedCiphertext).commit()
 
         assertNull(store.getApiKey())
         assertFalse(store.hasApiKey())
+        assertEquals(1, degradedLogs.size)
+        val (tag, message) = degradedLogs.single()
+        assertEquals("EncryptedApiKeyStore", tag)
+        assertTrue(message.contains("status=\"DEGRADED\""))
+        assertTrue(message.contains("cause=\"IllegalArgumentException\""))
+        assertFalse(message.contains(rawKey))
+        assertFalse(message.contains(corruptedCiphertext))
+        assertFalse(message.contains(storedIv))
     }
 
     private class SoftwareAesGcmCipher : AesGcmCipher {

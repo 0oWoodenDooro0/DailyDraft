@@ -35,9 +35,10 @@ object SettingsModule {
     fun provideApiKeyStore(
         @ApplicationContext context: Context,
         cipher: AesGcmCipher,
+        degradedEventLogger: DegradedEventLogger,
     ): ApiKeyStore {
         val prefs = context.getSharedPreferences(EncryptedApiKeyStore.PREFS_NAME, Context.MODE_PRIVATE)
-        return EncryptedApiKeyStore(prefs, cipher)
+        return EncryptedApiKeyStore(prefs, cipher, degradedEventLogger)
     }
 
     @Provides
