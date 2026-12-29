@@ -1,0 +1,93 @@
+config:
+  validation: true
+  warningsAsErrors: false
+
+complexity:
+  LongMethod:
+    active: true
+    allowedLines: 80
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+    ignoreDefaultParameters: true
+    ignoreAnnotated:
+      - Composable
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 12
+    allowedFunctionsPerClass: 15
+    allowedFunctionsPerInterface: 15
+    allowedFunctionsPerObject: 15
+    allowedFunctionsPerEnum: 15
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  LargeClass:
+    active: true
+    allowedLines: 600
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 15
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  ComplexCondition:
+    active: true
+    allowedConditions: 4
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 4
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - Composable
+
+coroutines:
+  InjectDispatcher:
+    active: true
+    excludes:
+      - '**/di/**'
+      - '**/test/**'
+      - '**/androidTest/**'
+
+style:
+  AbstractClassCanBeInterface:
+    active: true
+    ignoreAnnotated:
+      - Module
+  # Formatting and line length are owned by ktlint (.editorconfig) to avoid duplicate rules.
+  MaxLineLength:
+    active: false
+  MagicNumber:
+    active: false
+  StringShouldBeRawString:
+    active: false
+  ReturnCount:
+    active: true
+    max: 4
+    excludedFunctions:
+      - equals
+    excludeGuardClauses: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  UnusedImport:
+    active: true
