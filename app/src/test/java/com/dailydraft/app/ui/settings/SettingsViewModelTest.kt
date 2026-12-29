@@ -126,8 +126,8 @@ class SettingsViewModelTest {
     fun savesApiKeyClearsInputFieldAndUpdatesStatus() {
         val viewModel = createViewModel()
 
-        viewModel.onApiKeyInputChanged("  AIzaSyNewKey123  ")
-        viewModel.onSaveApiKey()
+        viewModel.onApiKeyAction(ApiKeyAction.InputChanged("  AIzaSyNewKey123  "))
+        viewModel.onApiKeyAction(ApiKeyAction.Save)
 
         val state = viewModel.uiState.value
         assertTrue(state.hasSavedApiKey)
@@ -146,8 +146,8 @@ class SettingsViewModelTest {
     fun rejectsBlankOrWhitespaceApiKeyWithErrorFeedback() {
         val viewModel = createViewModel()
 
-        viewModel.onApiKeyInputChanged("   \t ")
-        viewModel.onSaveApiKey()
+        viewModel.onApiKeyAction(ApiKeyAction.InputChanged("   \t "))
+        viewModel.onApiKeyAction(ApiKeyAction.Save)
 
         val state = viewModel.uiState.value
         assertFalse(state.hasSavedApiKey)
@@ -165,7 +165,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertNotNull(viewModel.uiState.value.connectionTestFeedback)
 
-            viewModel.onClearApiKey()
+            viewModel.onApiKeyAction(ApiKeyAction.Clear)
 
             val state = viewModel.uiState.value
             assertFalse(state.hasSavedApiKey)
@@ -178,8 +178,8 @@ class SettingsViewModelTest {
     fun savesValidModelOverridesRejectsBlankAndResetsDefaults() {
         val viewModel = createViewModel()
 
-        viewModel.onStandardModelIdChanged("  ")
-        viewModel.onSaveModels()
+        viewModel.onModelAction(ModelAction.StandardIdChanged("  "))
+        viewModel.onModelAction(ModelAction.Save)
         assertEquals(
             FeedbackTone.ERROR,
             viewModel.uiState.value.modelFeedback
@@ -187,9 +187,9 @@ class SettingsViewModelTest {
         )
         assertEquals(ReviewSettings(), modelSettingsRepository.getSettings())
 
-        viewModel.onStandardModelIdChanged("  gemini-alt-lite  ")
-        viewModel.onDeeperModelIdChanged("  gemini-alt-flash  ")
-        viewModel.onSaveModels()
+        viewModel.onModelAction(ModelAction.StandardIdChanged("  gemini-alt-lite  "))
+        viewModel.onModelAction(ModelAction.DeeperIdChanged("  gemini-alt-flash  "))
+        viewModel.onModelAction(ModelAction.Save)
         assertEquals("gemini-alt-lite", viewModel.uiState.value.standardModelId)
         assertEquals("gemini-alt-flash", viewModel.uiState.value.deeperModelId)
         assertEquals(
@@ -198,7 +198,7 @@ class SettingsViewModelTest {
                 ?.tone,
         )
 
-        viewModel.onResetModelsToDefaults()
+        viewModel.onModelAction(ModelAction.ResetDefaults)
         assertEquals("gemini-3.5-flash-lite", viewModel.uiState.value.standardModelId)
         assertEquals("gemini-3-flash-preview", viewModel.uiState.value.deeperModelId)
         assertEquals(ReviewSettings(), modelSettingsRepository.getSettings())
@@ -233,7 +233,7 @@ class SettingsViewModelTest {
             aiClient.nextResult = ConnectionTestResult.Failure(ReviewAiError.InvalidApiKey)
             val viewModel = createViewModel()
 
-            viewModel.onApiKeyInputChanged("AIzaSyTypedUnsavedKey")
+            viewModel.onApiKeyAction(ApiKeyAction.InputChanged("AIzaSyTypedUnsavedKey"))
             viewModel.onTestConnection()
             advanceUntilIdle()
 
@@ -280,7 +280,7 @@ class SettingsViewModelTest {
     fun togglingReminderOnAndOffPersistsAndUpdatesSchedule() {
         val viewModel = createViewModel()
 
-        viewModel.onReminderEnabledChanged(true)
+        viewModel.onReminderAction(ReminderAction.EnabledChanged(true))
         assertTrue(viewModel.uiState.value.reminderEnabled)
         assertFalse(viewModel.uiState.value.showReminderPermissionWarning)
         assertEquals(
@@ -294,7 +294,7 @@ class SettingsViewModelTest {
                 ?.tone,
         )
 
-        viewModel.onReminderEnabledChanged(false)
+        viewModel.onReminderAction(ReminderAction.EnabledChanged(false))
         assertFalse(viewModel.uiState.value.reminderEnabled)
         assertEquals(
             ReminderSettings(enabled = false, hour = 21, minute = 0),
@@ -307,7 +307,7 @@ class SettingsViewModelTest {
     fun updatingReminderTimeSavesAndReschedulesOnlyWhenEnabled() {
         val viewModel = createViewModel()
 
-        viewModel.onReminderTimeChanged(hour = 19, minute = 45)
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 19, minute = 45))
         assertEquals(19, viewModel.uiState.value.reminderHour)
         assertEquals(45, viewModel.uiState.value.reminderMinute)
         assertEquals("19:45", viewModel.uiState.value.reminderTimeFormatted)
@@ -317,8 +317,8 @@ class SettingsViewModelTest {
         )
         assertTrue(reminderScheduler.scheduledNext.isEmpty())
 
-        viewModel.onReminderEnabledChanged(true)
-        viewModel.onReminderTimeChanged(hour = 20, minute = 15)
+        viewModel.onReminderAction(ReminderAction.EnabledChanged(true))
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 20, minute = 15))
         assertEquals("20:15", viewModel.uiState.value.reminderTimeFormatted)
         assertEquals(
             ReminderSettings(enabled = true, hour = 20, minute = 15),
@@ -330,7 +330,7 @@ class SettingsViewModelTest {
     fun updatingReminderTimeRejectsOutOfRangeValues() {
         val viewModel = createViewModel()
 
-        viewModel.onReminderTimeChanged(hour = 25, minute = 0)
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 25, minute = 0))
         assertEquals(
             FeedbackTone.ERROR,
             viewModel.uiState.value.reminderFeedback
@@ -339,7 +339,7 @@ class SettingsViewModelTest {
         assertEquals(ReminderSettings(), reminderSettingsRepository.getReminderSettings())
         assertTrue(reminderScheduler.scheduledNext.isEmpty())
 
-        viewModel.onReminderTimeChanged(hour = 21, minute = 60)
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 21, minute = 60))
         assertEquals(
             FeedbackTone.ERROR,
             viewModel.uiState.value.reminderFeedback
@@ -356,7 +356,7 @@ class SettingsViewModelTest {
             )
         val viewModel = createViewModel()
 
-        viewModel.onReminderPermissionDenied()
+        viewModel.onReminderAction(ReminderAction.PermissionDenied)
 
         val state = viewModel.uiState.value
         assertFalse(state.reminderEnabled)
@@ -364,7 +364,7 @@ class SettingsViewModelTest {
         assertFalse(reminderSettingsRepository.getReminderSettings().enabled)
         assertEquals(1, reminderScheduler.cancelCount)
 
-        viewModel.onNotificationPermissionStatusChanged(isGranted = true)
+        viewModel.onReminderAction(ReminderAction.NotificationPermissionChanged(isGranted = true))
         assertFalse(viewModel.uiState.value.showReminderPermissionWarning)
     }
 
@@ -383,7 +383,7 @@ class SettingsViewModelTest {
                 )
             val viewModel = createViewModel()
 
-            viewModel.onExportBackup("content://backup.json")
+            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -413,7 +413,7 @@ class SettingsViewModelTest {
                 )
             val viewModel = createViewModel()
 
-            viewModel.onExportPlainTextDiary("content://diary.txt")
+            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary.txt"))
             advanceUntilIdle()
 
             assertEquals(
@@ -425,7 +425,7 @@ class SettingsViewModelTest {
             assertEquals("dailydraft-diary-2026-12-29.txt", viewModel.suggestedDiaryTextFileName())
 
             documentIo.writeFailure = IOException("storage full")
-            viewModel.onExportPlainTextDiary("content://diary2.txt")
+            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary2.txt"))
             advanceUntilIdle()
             assertEquals(
                 FeedbackTone.ERROR,
@@ -446,7 +446,7 @@ class SettingsViewModelTest {
             val viewModel = createViewModel()
 
             // Selecting a valid file opens preview WITHOUT replacing DB yet
-            viewModel.onBackupFileSelectedForRestore("content://valid.json")
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://valid.json"))
             advanceUntilIdle()
 
             val preview = viewModel.uiState.value.pendingRestorePreview
@@ -458,15 +458,15 @@ class SettingsViewModelTest {
             assertEquals(0, backupStore.replaceCalls)
 
             // Dismissing preview cancels without touching DB or API key
-            viewModel.onDismissRestorePreview()
+            viewModel.onBackupAction(BackupAction.DismissRestorePreview)
             assertNull(viewModel.uiState.value.pendingRestorePreview)
             assertEquals(0, backupStore.replaceCalls)
             assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
 
             // Re-select and confirm restore
-            viewModel.onBackupFileSelectedForRestore("content://valid.json")
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://valid.json"))
             advanceUntilIdle()
-            viewModel.onConfirmRestore()
+            viewModel.onBackupAction(BackupAction.ConfirmRestore)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -493,7 +493,7 @@ class SettingsViewModelTest {
             documentIo.readable["content://corrupt.json"] = "{corrupt"
             val viewModel = createViewModel()
 
-            viewModel.onBackupFileSelectedForRestore("content://corrupt.json")
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://corrupt.json"))
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.pendingRestorePreview)
@@ -525,9 +525,9 @@ class SettingsViewModelTest {
             documentIo.readable["content://partial-fail.json"] = LocalBackupValidator.encode(doc)
             val viewModel = createViewModel()
 
-            viewModel.onBackupFileSelectedForRestore("content://partial-fail.json")
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://partial-fail.json"))
             advanceUntilIdle()
-            viewModel.onConfirmRestore()
+            viewModel.onBackupAction(BackupAction.ConfirmRestore)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -559,9 +559,9 @@ class SettingsViewModelTest {
             documentIo.readable["content://schedule-fail.json"] = LocalBackupValidator.encode(doc)
             val viewModel = createViewModel()
 
-            viewModel.onBackupFileSelectedForRestore("content://schedule-fail.json")
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://schedule-fail.json"))
             advanceUntilIdle()
-            viewModel.onConfirmRestore()
+            viewModel.onBackupAction(BackupAction.ConfirmRestore)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value

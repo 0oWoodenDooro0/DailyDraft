@@ -6,15 +6,11 @@ import com.dailydraft.app.domain.backup.BackupDocumentIo
 import com.dailydraft.app.domain.backup.BackupParseResult
 import com.dailydraft.app.domain.backup.LocalBackupCoordinator
 import com.dailydraft.app.domain.backup.RestoreOutcome
-import com.dailydraft.app.domain.model.ConnectionTestResult
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.ReviewAiError
-import com.dailydraft.app.domain.model.ReviewSettings
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
-import com.dailydraft.app.domain.review.ApiKeyRedactor
 import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -55,137 +51,123 @@ class SettingsViewModel
             )
         val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
-        fun onApiKeyInputChanged(value: String) {
-            _uiState.update {
-                it.copy(
-                    apiKeyInput = value,
-                    apiKeyFeedback = null,
-                )
-            }
-        }
+        fun onApiKeyAction(action: ApiKeyAction) {
+            when (action) {
+                is ApiKeyAction.InputChanged -> {
+                    _uiState.update { it.copy(apiKeyInput = action.value, apiKeyFeedback = null) }
+                }
 
-        fun onToggleApiKeyVisibility() {
-            _uiState.update { it.copy(apiKeyVisible = !it.apiKeyVisible) }
-        }
+                ApiKeyAction.ToggleVisibility -> {
+                    _uiState.update { it.copy(apiKeyVisible = !it.apiKeyVisible) }
+                }
 
-        fun onSaveApiKey() {
-            val rawInput = _uiState.value.apiKeyInput
-            val result = apiKeyStore.saveApiKey(rawInput)
-            result.fold(
-                onSuccess = {
-                    _uiState.update { state ->
-                        state.copy(
-                            hasSavedApiKey = true,
+                ApiKeyAction.Save -> {
+                    val rawInput = _uiState.value.apiKeyInput
+                    apiKeyStore.saveApiKey(rawInput).fold(
+                        onSuccess = {
+                            _uiState.update { state ->
+                                state.copy(
+                                    hasSavedApiKey = true,
+                                    apiKeyInput = "",
+                                    apiKeyVisible = false,
+                                    apiKeyFeedback =
+                                        SettingsFeedback(
+                                            message = "API key encrypted and saved locally.",
+                                            tone = FeedbackTone.SUCCESS,
+                                        ),
+                                    connectionTestFeedback = null,
+                                )
+                            }
+                        },
+                        onFailure = { error ->
+                            val message =
+                                sanitizeSecret(error.message ?: "API key could not be saved.", rawInput.trim())
+                            _uiState.update {
+                                it.copy(apiKeyFeedback = SettingsFeedback(message = message, tone = FeedbackTone.ERROR))
+                            }
+                        },
+                    )
+                }
+
+                ApiKeyAction.Clear -> {
+                    apiKeyStore.clearApiKey()
+                    _uiState.update {
+                        it.copy(
+                            hasSavedApiKey = false,
                             apiKeyInput = "",
                             apiKeyVisible = false,
                             apiKeyFeedback =
                                 SettingsFeedback(
-                                    message = "API key encrypted and saved locally.",
+                                    message = "API key cleared from this device.",
                                     tone = FeedbackTone.SUCCESS,
                                 ),
                             connectionTestFeedback = null,
                         )
                     }
-                },
-                onFailure = { error ->
-                    val message = sanitize(error.message ?: "API key could not be saved.", rawInput.trim())
-                    _uiState.update {
-                        it.copy(
-                            apiKeyFeedback =
-                                SettingsFeedback(
-                                    message = message,
-                                    tone = FeedbackTone.ERROR,
-                                ),
+                }
+            }
+        }
+
+        fun onModelAction(action: ModelAction) {
+            when (action) {
+                is ModelAction.StandardIdChanged -> {
+                    _uiState.update { it.copy(standardModelId = action.value, modelFeedback = null) }
+                }
+
+                is ModelAction.DeeperIdChanged -> {
+                    _uiState.update { it.copy(deeperModelId = action.value, modelFeedback = null) }
+                }
+
+                ModelAction.Save -> {
+                    val state = _uiState.value
+                    modelSettingsRepository
+                        .saveSettings(
+                            standardModelId = state.standardModelId,
+                            deeperModelId = state.deeperModelId,
+                        ).fold(
+                            onSuccess = { saved ->
+                                _uiState.update {
+                                    it.copy(
+                                        standardModelId = saved.standardModelId,
+                                        deeperModelId = saved.deeperModelId,
+                                        modelFeedback =
+                                            SettingsFeedback(
+                                                message = "Model settings saved.",
+                                                tone = FeedbackTone.SUCCESS,
+                                            ),
+                                        connectionTestFeedback = null,
+                                    )
+                                }
+                            },
+                            onFailure = { error ->
+                                _uiState.update {
+                                    it.copy(
+                                        modelFeedback =
+                                            SettingsFeedback(
+                                                message = error.message ?: "Invalid model settings.",
+                                                tone = FeedbackTone.ERROR,
+                                            ),
+                                    )
+                                }
+                            },
                         )
-                    }
-                },
-            )
-        }
+                }
 
-        fun onClearApiKey() {
-            apiKeyStore.clearApiKey()
-            _uiState.update {
-                it.copy(
-                    hasSavedApiKey = false,
-                    apiKeyInput = "",
-                    apiKeyVisible = false,
-                    apiKeyFeedback =
-                        SettingsFeedback(
-                            message = "API key cleared from this device.",
-                            tone = FeedbackTone.SUCCESS,
-                        ),
-                    connectionTestFeedback = null,
-                )
-            }
-        }
-
-        fun onStandardModelIdChanged(value: String) {
-            _uiState.update {
-                it.copy(
-                    standardModelId = value,
-                    modelFeedback = null,
-                )
-            }
-        }
-
-        fun onDeeperModelIdChanged(value: String) {
-            _uiState.update {
-                it.copy(
-                    deeperModelId = value,
-                    modelFeedback = null,
-                )
-            }
-        }
-
-        fun onSaveModels() {
-            val state = _uiState.value
-            val result =
-                modelSettingsRepository.saveSettings(
-                    standardModelId = state.standardModelId,
-                    deeperModelId = state.deeperModelId,
-                )
-            result.fold(
-                onSuccess = { saved ->
+                ModelAction.ResetDefaults -> {
+                    val defaults = modelSettingsRepository.resetToDefaults()
                     _uiState.update {
                         it.copy(
-                            standardModelId = saved.standardModelId,
-                            deeperModelId = saved.deeperModelId,
+                            standardModelId = defaults.standardModelId,
+                            deeperModelId = defaults.deeperModelId,
                             modelFeedback =
                                 SettingsFeedback(
-                                    message = "Model settings saved.",
+                                    message = "Models reset to defaults.",
                                     tone = FeedbackTone.SUCCESS,
                                 ),
                             connectionTestFeedback = null,
                         )
                     }
-                },
-                onFailure = { error ->
-                    _uiState.update {
-                        it.copy(
-                            modelFeedback =
-                                SettingsFeedback(
-                                    message = error.message ?: "Invalid model settings.",
-                                    tone = FeedbackTone.ERROR,
-                                ),
-                        )
-                    }
-                },
-            )
-        }
-
-        fun onResetModelsToDefaults() {
-            val defaults = modelSettingsRepository.resetToDefaults()
-            _uiState.update {
-                it.copy(
-                    standardModelId = defaults.standardModelId,
-                    deeperModelId = defaults.deeperModelId,
-                    modelFeedback =
-                        SettingsFeedback(
-                            message = "Models reset to defaults.",
-                            tone = FeedbackTone.SUCCESS,
-                        ),
-                    connectionTestFeedback = null,
-                )
+                }
             }
         }
 
@@ -197,167 +179,127 @@ class SettingsViewModel
                 currentState.apiKeyInput.trim().ifEmpty {
                     apiKeyStore.getApiKey()?.trim().orEmpty()
                 }
-            if (candidateKey.isEmpty()) {
-                _uiState.update {
-                    it.copy(
-                        connectionTestFeedback =
-                            SettingsFeedback(
-                                message = ReviewAiError.MissingApiKey.userMessage,
-                                tone = FeedbackTone.ERROR,
-                            ),
-                    )
-                }
-                return
-            }
-
             val standardModel = currentState.standardModelId.trim()
             val deeperModel = currentState.deeperModelId.trim()
-            if (!ReviewSettings.isValidModelId(standardModel)) {
-                _uiState.update {
-                    it.copy(
-                        connectionTestFeedback =
-                            SettingsFeedback(
-                                message = "Standard model: ${ReviewAiError.InvalidModel(standardModel).userMessage}",
-                                tone = FeedbackTone.ERROR,
-                            ),
-                    )
-                }
-                return
-            }
-            if (!ReviewSettings.isValidModelId(deeperModel)) {
-                _uiState.update {
-                    it.copy(
-                        connectionTestFeedback =
-                            SettingsFeedback(
-                                message = "Deeper model: ${ReviewAiError.InvalidModel(deeperModel).userMessage}",
-                                tone = FeedbackTone.ERROR,
-                            ),
-                    )
-                }
+            val validationError =
+                validateConnectionInputs(
+                    candidateKey = candidateKey,
+                    standardModel = standardModel,
+                    deeperModel = deeperModel,
+                )
+            if (validationError != null) {
+                _uiState.update { it.copy(connectionTestFeedback = validationError) }
                 return
             }
 
             viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isTestingConnection = true,
-                        connectionTestFeedback = null,
+                _uiState.update { it.copy(isTestingConnection = true, connectionTestFeedback = null) }
+                val feedback =
+                    probeConfiguredModels(
+                        reviewAiClient = reviewAiClient,
+                        apiKey = candidateKey,
+                        standardModel = standardModel,
+                        deeperModel = deeperModel,
                     )
+                _uiState.update { it.copy(isTestingConnection = false, connectionTestFeedback = feedback) }
+            }
+        }
+
+        fun onReminderAction(action: ReminderAction) {
+            when (action) {
+                is ReminderAction.EnabledChanged -> {
+                    updateReminderEnabled(action.enabled)
                 }
 
-                val standardResult = reviewAiClient.testConnection(candidateKey, standardModel)
-                val feedback =
-                    when (standardResult) {
-                        is ConnectionTestResult.Failure -> {
-                            SettingsFeedback(
-                                message = "Standard model ($standardModel): ${sanitize(
-                                    standardResult.error.userMessage,
-                                    candidateKey,
-                                )}",
-                                tone = FeedbackTone.ERROR,
-                            )
-                        }
+                ReminderAction.PermissionDenied -> {
+                    handleReminderPermissionDenied()
+                }
 
-                        is ConnectionTestResult.Success -> {
-                            if (deeperModel == standardModel) {
-                                SettingsFeedback(
-                                    message =
-                                        "Connected to ${standardResult.modelId} (${standardResult.latencyMs} ms).",
-                                    tone = FeedbackTone.SUCCESS,
-                                )
-                            } else {
-                                when (val deeperResult = reviewAiClient.testConnection(candidateKey, deeperModel)) {
-                                    is ConnectionTestResult.Failure -> {
-                                        SettingsFeedback(
-                                            message = "Deeper model ($deeperModel): ${sanitize(
-                                                deeperResult.error.userMessage,
-                                                candidateKey,
-                                            )}",
-                                            tone = FeedbackTone.ERROR,
-                                        )
-                                    }
-
-                                    is ConnectionTestResult.Success -> {
-                                        SettingsFeedback(
-                                            message =
-                                                "Connected: Standard ${standardResult.modelId} " +
-                                                    "(${standardResult.latencyMs} ms), " +
-                                                    "Deeper ${deeperResult.modelId} (${deeperResult.latencyMs} ms).",
-                                            tone = FeedbackTone.SUCCESS,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                is ReminderAction.NotificationPermissionChanged -> {
+                    if (action.isGranted && _uiState.value.showReminderPermissionWarning) {
+                        _uiState.update { it.copy(showReminderPermissionWarning = false) }
                     }
+                }
 
-                _uiState.update {
-                    it.copy(
-                        isTestingConnection = false,
-                        connectionTestFeedback = feedback,
-                    )
+                is ReminderAction.TimeChanged -> {
+                    updateReminderTime(action.hour, action.minute)
                 }
             }
         }
 
-        fun onReminderEnabledChanged(enabled: Boolean) {
+        fun onBackupAction(action: BackupAction) {
+            when (action) {
+                is BackupAction.ExportJson -> {
+                    runBackupExport(
+                        uriString = action.uriString,
+                        produceContent = { localBackupCoordinator.exportBackupJson() },
+                        successMessage = "Local backup exported. Your Gemini API key was excluded for safety.",
+                        writeFailureFallback = "Could not export backup.",
+                        unexpectedFailureMessage = "Could not export local backup.",
+                    )
+                }
+
+                is BackupAction.ExportPlainText -> {
+                    runBackupExport(
+                        uriString = action.uriString,
+                        produceContent = { localBackupCoordinator.exportPlainTextDiary() },
+                        successMessage = "Diary exported as plain text.",
+                        writeFailureFallback = "Could not export diary text.",
+                        unexpectedFailureMessage = "Could not export diary as plain text.",
+                    )
+                }
+
+                is BackupAction.SelectFileForRestore -> {
+                    handleRestoreSelection(action.uriString)
+                }
+
+                BackupAction.DismissRestorePreview -> {
+                    _uiState.update { it.copy(pendingRestorePreview = null) }
+                }
+
+                BackupAction.ConfirmRestore -> {
+                    handleConfirmRestore()
+                }
+            }
+        }
+
+        fun suggestedBackupFileName(): String = localBackupCoordinator.suggestedBackupFileName()
+
+        fun suggestedDiaryTextFileName(): String = localBackupCoordinator.suggestedDiaryTextFileName()
+
+        private fun updateReminderEnabled(enabled: Boolean) {
             val current = _uiState.value
             val updated =
-                ReminderSettings(
-                    enabled = enabled,
-                    hour = current.reminderHour,
-                    minute = current.reminderMinute,
-                )
+                ReminderSettings(enabled = enabled, hour = current.reminderHour, minute = current.reminderMinute)
             reminderSettingsRepository.saveReminderSettings(updated)
-            if (enabled) {
-                dailyReminderScheduler.scheduleNext(updated)
-            } else {
-                dailyReminderScheduler.cancel()
-            }
+            if (enabled) dailyReminderScheduler.scheduleNext(updated) else dailyReminderScheduler.cancel()
+            val message =
+                if (enabled) {
+                    "Daily reminder scheduled for ${updated.formattedTime()}."
+                } else {
+                    "Daily reminder turned off."
+                }
             _uiState.update {
                 it.copy(
                     reminderEnabled = updated.enabled,
                     showReminderPermissionWarning = if (enabled) false else it.showReminderPermissionWarning,
-                    reminderFeedback =
-                        SettingsFeedback(
-                            message =
-                                if (enabled) {
-                                    "Daily reminder scheduled for ${updated.formattedTime()}."
-                                } else {
-                                    "Daily reminder turned off."
-                                },
-                            tone = FeedbackTone.SUCCESS,
-                        ),
+                    reminderFeedback = SettingsFeedback(message = message, tone = FeedbackTone.SUCCESS),
                 )
             }
         }
 
-        fun onReminderPermissionDenied() {
+        private fun handleReminderPermissionDenied() {
             val current = _uiState.value
             val disabled =
-                ReminderSettings(
-                    enabled = false,
-                    hour = current.reminderHour,
-                    minute = current.reminderMinute,
-                )
+                ReminderSettings(enabled = false, hour = current.reminderHour, minute = current.reminderMinute)
             reminderSettingsRepository.saveReminderSettings(disabled)
             dailyReminderScheduler.cancel()
             _uiState.update {
-                it.copy(
-                    reminderEnabled = false,
-                    showReminderPermissionWarning = true,
-                    reminderFeedback = null,
-                )
+                it.copy(reminderEnabled = false, showReminderPermissionWarning = true, reminderFeedback = null)
             }
         }
 
-        fun onNotificationPermissionStatusChanged(isGranted: Boolean) {
-            if (isGranted && _uiState.value.showReminderPermissionWarning) {
-                _uiState.update { it.copy(showReminderPermissionWarning = false) }
-            }
-        }
-
-        fun onReminderTimeChanged(
+        private fun updateReminderTime(
             hour: Int,
             minute: Int,
         ) {
@@ -373,18 +315,9 @@ class SettingsViewModel
                 }
                 return
             }
-
-            val current = _uiState.value
-            val updated =
-                ReminderSettings(
-                    enabled = current.reminderEnabled,
-                    hour = hour,
-                    minute = minute,
-                )
+            val updated = ReminderSettings(enabled = _uiState.value.reminderEnabled, hour = hour, minute = minute)
             reminderSettingsRepository.saveReminderSettings(updated)
-            if (updated.enabled) {
-                dailyReminderScheduler.scheduleNext(updated)
-            }
+            if (updated.enabled) dailyReminderScheduler.scheduleNext(updated)
             _uiState.update {
                 it.copy(
                     reminderHour = updated.hour,
@@ -398,28 +331,24 @@ class SettingsViewModel
             }
         }
 
-        fun suggestedBackupFileName(): String = localBackupCoordinator.suggestedBackupFileName()
-
-        fun suggestedDiaryTextFileName(): String = localBackupCoordinator.suggestedDiaryTextFileName()
-
-        fun onExportBackup(uriString: String) {
+        private fun runBackupExport(
+            uriString: String,
+            produceContent: suspend () -> String,
+            successMessage: String,
+            writeFailureFallback: String,
+            unexpectedFailureMessage: String,
+        ) {
             if (_uiState.value.isBackupBusy) return
             viewModelScope.launch {
                 _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
                 val feedback =
                     try {
-                        val json = localBackupCoordinator.exportBackupJson()
-                        val writeResult = backupDocumentIo.writeText(uriString, json)
-                        writeResult.fold(
-                            onSuccess = {
-                                SettingsFeedback(
-                                    message = "Local backup exported. Your Gemini API key was excluded for safety.",
-                                    tone = FeedbackTone.SUCCESS,
-                                )
-                            },
+                        val content = produceContent()
+                        backupDocumentIo.writeText(uriString, content).fold(
+                            onSuccess = { SettingsFeedback(message = successMessage, tone = FeedbackTone.SUCCESS) },
                             onFailure = { error ->
                                 SettingsFeedback(
-                                    message = error.message ?: "Could not export backup.",
+                                    message = error.message ?: writeFailureFallback,
                                     tone = FeedbackTone.ERROR,
                                 )
                             },
@@ -427,63 +356,19 @@ class SettingsViewModel
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Exception) {
-                        SettingsFeedback(
-                            message = "Could not export local backup.",
-                            tone = FeedbackTone.ERROR,
-                        )
+                        SettingsFeedback(message = unexpectedFailureMessage, tone = FeedbackTone.ERROR)
                     }
                 _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
             }
         }
 
-        fun onExportPlainTextDiary(uriString: String) {
+        private fun handleRestoreSelection(uriString: String) {
             if (_uiState.value.isBackupBusy) return
             viewModelScope.launch {
-                _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
-                val feedback =
-                    try {
-                        val text = localBackupCoordinator.exportPlainTextDiary()
-                        val writeResult = backupDocumentIo.writeText(uriString, text)
-                        writeResult.fold(
-                            onSuccess = {
-                                SettingsFeedback(
-                                    message = "Diary exported as plain text.",
-                                    tone = FeedbackTone.SUCCESS,
-                                )
-                            },
-                            onFailure = { error ->
-                                SettingsFeedback(
-                                    message = error.message ?: "Could not export diary text.",
-                                    tone = FeedbackTone.ERROR,
-                                )
-                            },
-                        )
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (_: Exception) {
-                        SettingsFeedback(
-                            message = "Could not export diary as plain text.",
-                            tone = FeedbackTone.ERROR,
-                        )
-                    }
-                _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
-            }
-        }
-
-        fun onBackupFileSelectedForRestore(uriString: String) {
-            if (_uiState.value.isBackupBusy) return
-            viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isBackupBusy = true,
-                        pendingRestorePreview = null,
-                        backupFeedback = null,
-                    )
-                }
+                _uiState.update { it.copy(isBackupBusy = true, pendingRestorePreview = null, backupFeedback = null) }
                 try {
-                    val readResult = backupDocumentIo.readText(uriString)
                     val jsonText =
-                        readResult.getOrElse { error ->
+                        backupDocumentIo.readText(uriString).getOrElse { error ->
                             _uiState.update {
                                 it.copy(
                                     isBackupBusy = false,
@@ -496,17 +381,12 @@ class SettingsViewModel
                             }
                             return@launch
                         }
-
                     when (val parsed = localBackupCoordinator.prepareRestore(jsonText)) {
                         is BackupParseResult.Valid -> {
                             _uiState.update {
                                 it.copy(
                                     isBackupBusy = false,
-                                    pendingRestorePreview =
-                                        BackupRestorePreview(
-                                            document = parsed.document,
-                                            summary = parsed.summary,
-                                        ),
+                                    pendingRestorePreview = BackupRestorePreview(parsed.document, parsed.summary),
                                 )
                             }
                         }
@@ -515,11 +395,7 @@ class SettingsViewModel
                             _uiState.update {
                                 it.copy(
                                     isBackupBusy = false,
-                                    backupFeedback =
-                                        SettingsFeedback(
-                                            message = parsed.errorMessage,
-                                            tone = FeedbackTone.ERROR,
-                                        ),
+                                    backupFeedback = SettingsFeedback(parsed.errorMessage, FeedbackTone.ERROR),
                                 )
                             }
                         }
@@ -541,53 +417,15 @@ class SettingsViewModel
             }
         }
 
-        fun onDismissRestorePreview() {
-            _uiState.update { it.copy(pendingRestorePreview = null) }
-        }
-
-        fun onConfirmRestore() {
+        private fun handleConfirmRestore() {
             val state = _uiState.value
             val preview = state.pendingRestorePreview ?: return
             if (state.isBackupBusy) return
 
             viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isBackupBusy = true,
-                        pendingRestorePreview = null,
-                        backupFeedback = null,
-                    )
-                }
+                _uiState.update { it.copy(isBackupBusy = true, pendingRestorePreview = null, backupFeedback = null) }
                 val outcome = localBackupCoordinator.confirmRestore(preview.document)
-                val feedback =
-                    when (outcome) {
-                        is RestoreOutcome.Success -> {
-                            SettingsFeedback(
-                                message =
-                                    "Restored ${outcome.summary.entryCount} entries, " +
-                                        "${outcome.summary.reviewCount} reviews, " +
-                                        "${outcome.summary.vocabularyCount} vocabulary items, and " +
-                                        "${outcome.summary.weeklyDigestCount} weekly digests. " +
-                                        "Your existing API key was kept unchanged.",
-                                tone = FeedbackTone.SUCCESS,
-                            )
-                        }
-
-                        is RestoreOutcome.InvalidBackup -> {
-                            SettingsFeedback(
-                                message = outcome.errorMessage,
-                                tone = FeedbackTone.ERROR,
-                            )
-                        }
-
-                        is RestoreOutcome.Failure -> {
-                            SettingsFeedback(
-                                message = outcome.errorMessage,
-                                tone = FeedbackTone.ERROR,
-                            )
-                        }
-                    }
-
+                val feedback = restoreOutcomeFeedback(outcome)
                 if (outcome is RestoreOutcome.InvalidBackup) {
                     _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
                 } else {
@@ -607,9 +445,4 @@ class SettingsViewModel
                 }
             }
         }
-
-        private fun sanitize(
-            message: String,
-            secret: String,
-        ): String = ApiKeyRedactor.redact(message, secret)
     }
