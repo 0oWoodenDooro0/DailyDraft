@@ -15,8 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -58,25 +61,18 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
         modifier = modifier,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    TopLevelDestinations.forEach { destination ->
-                        val selected = currentDestination?.hasRoute(destination.route::class) == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(imageVector = destination.icon, contentDescription = destination.label) },
-                            label = { Text(text = destination.label) },
-                        )
-                    }
-                }
+                DailyDraftBottomBar(
+                    currentDestination = currentDestination,
+                    onSelectDestination = { destination ->
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
             }
         },
     ) { innerPadding ->
@@ -85,54 +81,76 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
             startDestination = Route.Journal,
             modifier = Modifier.padding(innerPadding),
         ) {
-            composable<Route.Journal> {
-                JournalRoute(
-                    onOpenEditor = { entryId -> navController.navigate(Route.Editor(entryId = entryId)) },
-                    onOpenReview = { entryId -> navController.navigate(Route.Review(entryId = entryId)) },
-                )
-            }
-            composable<Route.Vocab> {
-                VocabRoute(
-                    onOpenSourceEntry = { entryId ->
-                        navController.navigate(Route.Editor(entryId = entryId))
-                    },
-                )
-            }
-            composable<Route.Insights> {
-                InsightsRoute()
-            }
-            composable<Route.Settings> {
-                SettingsRoute()
-            }
-            composable<Route.Editor> { entry ->
-                val route = entry.toRoute<Route.Editor>()
-                EditorRoute(
-                    entryId = route.entryId,
-                    onBack = { navController.popBackStack() },
-                    onRequestReview = { entryId, depth ->
-                        navController.navigate(
-                            Route.Review(
-                                entryId = entryId,
-                                reviewId = null,
-                                requestedDepth = depth.name,
-                            ),
-                        )
-                    },
-                    onViewReviews = { entryId ->
-                        navController.navigate(Route.Review(entryId = entryId))
-                    },
-                )
-            }
-            composable<Route.Review> { entry ->
-                val route = entry.toRoute<Route.Review>()
-                val parsedDepth = ReviewDepth.entries.firstOrNull { it.name == route.requestedDepth }
-                ReviewRoute(
-                    entryId = route.entryId,
-                    reviewId = route.reviewId,
-                    requestedDepth = parsedDepth,
-                    onBack = { navController.popBackStack() },
-                )
-            }
+            dailyDraftNavGraph(navController = navController)
         }
+    }
+}
+
+@Composable
+private fun DailyDraftBottomBar(
+    currentDestination: NavDestination?,
+    onSelectDestination: (TopLevelDestination) -> Unit,
+) {
+    NavigationBar {
+        TopLevelDestinations.forEach { destination ->
+            val selected = currentDestination?.hasRoute(destination.route::class) == true
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onSelectDestination(destination) },
+                icon = { Icon(imageVector = destination.icon, contentDescription = destination.label) },
+                label = { Text(text = destination.label) },
+            )
+        }
+    }
+}
+
+private fun NavGraphBuilder.dailyDraftNavGraph(navController: NavHostController) {
+    composable<Route.Journal> {
+        JournalRoute(
+            onOpenEditor = { entryId -> navController.navigate(Route.Editor(entryId = entryId)) },
+            onOpenReview = { entryId -> navController.navigate(Route.Review(entryId = entryId)) },
+        )
+    }
+    composable<Route.Vocab> {
+        VocabRoute(
+            onOpenSourceEntry = { entryId ->
+                navController.navigate(Route.Editor(entryId = entryId))
+            },
+        )
+    }
+    composable<Route.Insights> {
+        InsightsRoute()
+    }
+    composable<Route.Settings> {
+        SettingsRoute()
+    }
+    composable<Route.Editor> { entry ->
+        val route = entry.toRoute<Route.Editor>()
+        EditorRoute(
+            entryId = route.entryId,
+            onBack = { navController.popBackStack() },
+            onRequestReview = { entryId, depth ->
+                navController.navigate(
+                    Route.Review(
+                        entryId = entryId,
+                        reviewId = null,
+                        requestedDepth = depth.name,
+                    ),
+                )
+            },
+            onViewReviews = { entryId ->
+                navController.navigate(Route.Review(entryId = entryId))
+            },
+        )
+    }
+    composable<Route.Review> { entry ->
+        val route = entry.toRoute<Route.Review>()
+        val parsedDepth = ReviewDepth.entries.firstOrNull { it.name == route.requestedDepth }
+        ReviewRoute(
+            entryId = route.entryId,
+            reviewId = route.reviewId,
+            requestedDepth = parsedDepth,
+            onBack = { navController.popBackStack() },
+        )
     }
 }
