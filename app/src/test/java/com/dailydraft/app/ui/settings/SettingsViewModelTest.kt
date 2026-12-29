@@ -23,6 +23,7 @@ import com.dailydraft.app.domain.repository.ModelSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.ReviewAiClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +56,7 @@ class SettingsViewModelTest {
     private lateinit var reminderScheduler: RecordingReminderScheduler
     private lateinit var backupStore: FakeBackupStore
     private lateinit var documentIo: FakeBackupDocumentIo
+    private lateinit var degradedEventLogger: RecordingDegradedEventLogger
     private val zoneId: ZoneId = ZoneId.of("Asia/Taipei")
     private val fixedClock: Clock = Clock.fixed(Instant.parse("2026-12-29T01:30:00Z"), zoneId)
 
@@ -68,6 +70,7 @@ class SettingsViewModelTest {
         reminderScheduler = RecordingReminderScheduler()
         backupStore = FakeBackupStore()
         documentIo = FakeBackupDocumentIo()
+        degradedEventLogger = RecordingDegradedEventLogger()
     }
 
     @After
@@ -95,6 +98,7 @@ class SettingsViewModelTest {
             dailyReminderScheduler = reminderScheduler,
             localBackupCoordinator = createBackupCoordinator(),
             backupDocumentIo = documentIo,
+            degradedEventLogger = degradedEventLogger,
         )
 
     @Test
@@ -580,8 +584,15 @@ class SettingsViewModelTest {
         var entries: List<DiaryEntry> = emptyList()
         var reviews: List<Review> = emptyList()
         var replaceCalls = 0
+        var readSnapshotCalls = 0
+        var readSnapshotFailure: Throwable? = null
+        var readEntriesFailure: Throwable? = null
 
-        override suspend fun readSnapshot(): BackupDatabaseSnapshot = snapshot
+        override suspend fun readSnapshot(): BackupDatabaseSnapshot {
+            readSnapshotCalls++
+            readSnapshotFailure?.let { throw it }
+            return snapshot
+        }
 
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
@@ -595,13 +606,18 @@ class SettingsViewModelTest {
                 )
         }
 
-        override suspend fun readEntriesAndReviews(): Pair<List<DiaryEntry>, List<Review>> = entries to reviews
+        override suspend fun readEntriesAndReviews(): Pair<List<DiaryEntry>, List<Review>> {
+            readEntriesFailure?.let { throw it }
+            return entries to reviews
+        }
     }
 
     private class FakeBackupDocumentIo : BackupDocumentIo {
         val written = mutableMapOf<String, String>()
         val readable = mutableMapOf<String, String>()
         var writeFailure: Throwable? = null
+        var readTextCalls = 0
+        var readTextException: Throwable? = null
 
         override suspend fun writeText(
             uriString: String,
@@ -613,12 +629,149 @@ class SettingsViewModelTest {
         }
 
         override suspend fun readText(uriString: String): Result<String> {
+            readTextCalls++
+            readTextException?.let { throw it }
             val text =
                 readable[uriString]
                     ?: return Result.failure(IOException("Missing file"))
             return Result.success(text)
         }
     }
+
+    private class RecordingDegradedEventLogger : DegradedEventLogger {
+        val events = mutableListOf<Pair<String, String>>()
+
+        override fun warn(
+            tag: String,
+            message: String,
+        ) {
+            events.add(tag to message)
+        }
+
+        fun settingsDegradedEvents(): List<String> =
+            events
+                .filter { it.first == "SettingsViewModel" }
+                .map { it.second }
+    }
+
+    @Test
+    fun unexpectedExportJsonExceptionLogsNonSecretDegradedEventAndClearsBusyFlag() =
+        runTest {
+            backupStore.readSnapshotFailure = IllegalStateException("AIzaSyLeakSentinel")
+            val viewModel = createViewModel()
+
+            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
+            assertEquals(
+                listOf(
+                    "status=\"DEGRADED\" event=\"backup_export_json_failed\" cause=\"IllegalStateException\"",
+                ),
+                degradedEventLogger.settingsDegradedEvents(),
+            )
+            assertTrue(
+                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
+            )
+        }
+
+    @Test
+    fun unexpectedExportPlainTextExceptionLogsNonSecretDegradedEventAndClearsBusyFlag() =
+        runTest {
+            backupStore.readEntriesFailure = IllegalStateException("AIzaSyLeakSentinel")
+            val viewModel = createViewModel()
+
+            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary.txt"))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
+            assertEquals(
+                listOf(
+                    "status=\"DEGRADED\" event=\"backup_export_plain_text_failed\" cause=\"IllegalStateException\"",
+                ),
+                degradedEventLogger.settingsDegradedEvents(),
+            )
+            assertTrue(
+                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
+            )
+        }
+
+    @Test
+    fun unexpectedRestoreSelectionExceptionLogsNonSecretDegradedEventAndKeepsPreviewEmpty() =
+        runTest {
+            documentIo.readTextException = IllegalStateException("AIzaSyLeakSentinel")
+            val viewModel = createViewModel()
+
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://backup.json"))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertNull(state.pendingRestorePreview)
+            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
+            assertEquals(
+                listOf(
+                    "status=\"DEGRADED\" event=\"backup_restore_preview_failed\" cause=\"IllegalStateException\"",
+                ),
+                degradedEventLogger.settingsDegradedEvents(),
+            )
+            assertTrue(
+                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
+            )
+        }
+
+    @Test
+    fun expectedBackupFailuresDoNotEmitDegradedEvents() =
+        runTest {
+            documentIo.writeFailure = IOException("storage full")
+            val viewModel = createViewModel()
+
+            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
+            advanceUntilIdle()
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://missing.json"))
+            advanceUntilIdle()
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+
+            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
+        }
+
+    @Test
+    fun cancellationDuringBackupExportAndRestoreIsNotLoggedAsDegraded() =
+        runTest {
+            backupStore.readSnapshotFailure = CancellationException("cancelled")
+            val exportViewModel = createViewModel()
+
+            exportViewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
+            advanceUntilIdle()
+
+            assertEquals(1, backupStore.readSnapshotCalls)
+            assertNull(exportViewModel.uiState.value.backupFeedback)
+            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
+
+            documentIo.readTextException = CancellationException("cancelled")
+            val restoreViewModel = createViewModel()
+
+            restoreViewModel.onBackupAction(BackupAction.SelectFileForRestore("content://backup.json"))
+            advanceUntilIdle()
+
+            assertEquals(1, documentIo.readTextCalls)
+            assertNull(restoreViewModel.uiState.value.backupFeedback)
+            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
+        }
 
     private class FakeApiKeyStore(
         initialKey: String?,

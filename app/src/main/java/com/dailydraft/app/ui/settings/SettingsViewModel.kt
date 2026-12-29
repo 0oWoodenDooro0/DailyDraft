@@ -11,6 +11,7 @@ import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.ModelSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,7 @@ class SettingsViewModel
         private val dailyReminderScheduler: DailyReminderScheduler,
         private val localBackupCoordinator: LocalBackupCoordinator,
         private val backupDocumentIo: BackupDocumentIo,
+        private val degradedEventLogger: DegradedEventLogger,
     ) : ViewModel() {
         private val _uiState =
             MutableStateFlow(
@@ -236,6 +238,7 @@ class SettingsViewModel
                         successMessage = "Local backup exported. Your Gemini API key was excluded for safety.",
                         writeFailureFallback = "Could not export backup.",
                         unexpectedFailureMessage = "Could not export local backup.",
+                        degradedEventName = "backup_export_json_failed",
                     )
                 }
 
@@ -246,6 +249,7 @@ class SettingsViewModel
                         successMessage = "Diary exported as plain text.",
                         writeFailureFallback = "Could not export diary text.",
                         unexpectedFailureMessage = "Could not export diary as plain text.",
+                        degradedEventName = "backup_export_plain_text_failed",
                     )
                 }
 
@@ -331,12 +335,16 @@ class SettingsViewModel
             }
         }
 
+        // Intentional fault-isolation boundary: CancellationException is rethrown and fatal Errors
+        // propagate, while unexpected failures log a non-secret DEGRADED event (no exception messages).
+        @Suppress("TooGenericExceptionCaught")
         private fun runBackupExport(
             uriString: String,
             produceContent: suspend () -> String,
             successMessage: String,
             writeFailureFallback: String,
             unexpectedFailureMessage: String,
+            degradedEventName: String,
         ) {
             if (_uiState.value.isBackupBusy) return
             viewModelScope.launch {
@@ -355,13 +363,20 @@ class SettingsViewModel
                         )
                     } catch (ce: CancellationException) {
                         throw ce
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        degradedEventLogger.warn(
+                            LOG_TAG,
+                            "status=\"DEGRADED\" event=\"$degradedEventName\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+                        )
                         SettingsFeedback(message = unexpectedFailureMessage, tone = FeedbackTone.ERROR)
                     }
                 _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
             }
         }
 
+        // Intentional fault-isolation boundary: CancellationException is rethrown and fatal Errors
+        // propagate, while unexpected failures log a non-secret DEGRADED event (no exception messages).
+        @Suppress("TooGenericExceptionCaught")
         private fun handleRestoreSelection(uriString: String) {
             if (_uiState.value.isBackupBusy) return
             viewModelScope.launch {
@@ -402,7 +417,11 @@ class SettingsViewModel
                     }
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" event=\"backup_restore_preview_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+                    )
                     _uiState.update {
                         it.copy(
                             isBackupBusy = false,
@@ -444,5 +463,9 @@ class SettingsViewModel
                     }
                 }
             }
+        }
+
+        companion object {
+            private const val LOG_TAG = "SettingsViewModel"
         }
     }
