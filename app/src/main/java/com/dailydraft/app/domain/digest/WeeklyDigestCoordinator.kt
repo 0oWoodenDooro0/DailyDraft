@@ -2,6 +2,7 @@ package com.dailydraft.app.domain.digest
 
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.GrammarCorrection
+import com.dailydraft.app.domain.model.Review
 import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.latestReviewByEntryId
 import com.dailydraft.app.domain.repository.JournalRepository
@@ -36,59 +37,17 @@ class WeeklyDigestCoordinator(
     private val zoneId: ZoneId,
 ) {
     suspend fun generateWeeklyDigest(): DigestGenerationResult {
-        val nowInstant = clock.instant()
-        val windowEndMillis = nowInstant.toEpochMilli()
-        val today = nowInstant.atZone(zoneId).toLocalDate()
-        val windowStartMillis =
-            today
-                .minusDays(ROLLING_DAYS_OFFSET)
-                .atStartOfDay(zoneId)
-                .toInstant()
-                .toEpochMilli()
-
+        val (windowStartMillis, windowEndMillis) = rollingWindowBounds()
         val entries = journalRepository.observeEntries().first()
         val reviews = reviewRepository.observeAllReviews().first()
+        val collected = collectWindowCorrections(entries, reviews, windowStartMillis, windowEndMillis)
 
-        val latestReviewByEntryId = reviews.latestReviewByEntryId()
-
-        val windowEntries =
-            entries
-                .filter { it.createdAt in windowStartMillis..windowEndMillis }
-                .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
-
-        val corrections = mutableListOf<GrammarCorrection>()
-        var sourceEntryCount = 0
-        for (entry in windowEntries) {
-            val latestReview = latestReviewByEntryId[entry.id] ?: continue
-            if (latestReview.corrections.isNotEmpty()) {
-                sourceEntryCount += 1
-                corrections.addAll(latestReview.corrections)
-            }
-        }
-
-        if (corrections.isEmpty()) {
+        if (collected.corrections.isEmpty()) {
             return DigestGenerationResult.EmptyWindow
         }
 
-        var caughtExceptionType: String? = null
-        val aiResult =
-            try {
-                digestAiClient.generateDigest(
-                    corrections = corrections,
-                    windowStartMillis = windowStartMillis,
-                    windowEndMillis = windowEndMillis,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                caughtExceptionType = e::class.simpleName ?: "Exception"
-                DigestAiResult.Failure(
-                    ReviewAiError.UnknownError(
-                        detail = "Unexpected error during digest generation",
-                        transient = true,
-                    ),
-                )
-            }
+        val (aiResult, caughtExceptionType) =
+            requestAiDigest(collected.corrections, windowStartMillis, windowEndMillis)
 
         return when (aiResult) {
             is DigestAiResult.Success -> {
@@ -97,8 +56,8 @@ class WeeklyDigestCoordinator(
                         id = 0L,
                         windowStartMillis = windowStartMillis,
                         windowEndMillis = windowEndMillis,
-                        sourceEntryCount = sourceEntryCount,
-                        sourceCorrectionCount = corrections.size,
+                        sourceEntryCount = collected.sourceEntryCount,
+                        sourceCorrectionCount = collected.corrections.size,
                         isAiGenerated = true,
                         modelId = aiResult.payload.modelId,
                         patterns = aiResult.payload.patterns,
@@ -113,14 +72,14 @@ class WeeklyDigestCoordinator(
                 degradedEventLogger.warn(
                     LOG_TAG,
                     "status=DEGRADED event=weekly_digest_fallback cause=${errorCauseTag(error)}$exceptionSuffix " +
-                        "corrections=${corrections.size} entries=$sourceEntryCount",
+                        "corrections=${collected.corrections.size} entries=${collected.sourceEntryCount}",
                 )
                 val fallback =
                     LocalDigestFallbackBuilder.build(
-                        corrections = corrections,
+                        corrections = collected.corrections,
                         windowStartMillis = windowStartMillis,
                         windowEndMillis = windowEndMillis,
-                        sourceEntryCount = sourceEntryCount,
+                        sourceEntryCount = collected.sourceEntryCount,
                         createdAt = windowEndMillis,
                     )
                 DigestGenerationResult.DegradedFallback(
@@ -130,6 +89,75 @@ class WeeklyDigestCoordinator(
             }
         }
     }
+
+    private fun rollingWindowBounds(): Pair<Long, Long> {
+        val nowInstant = clock.instant()
+        val windowEndMillis = nowInstant.toEpochMilli()
+        val windowStartMillis =
+            nowInstant
+                .atZone(zoneId)
+                .toLocalDate()
+                .minusDays(ROLLING_DAYS_OFFSET)
+                .atStartOfDay(zoneId)
+                .toInstant()
+                .toEpochMilli()
+        return windowStartMillis to windowEndMillis
+    }
+
+    private fun collectWindowCorrections(
+        entries: List<DiaryEntry>,
+        reviews: List<Review>,
+        windowStartMillis: Long,
+        windowEndMillis: Long,
+    ): WindowCorrections {
+        val latestReviewByEntryId = reviews.latestReviewByEntryId()
+        val windowEntries =
+            entries
+                .filter { it.createdAt in windowStartMillis..windowEndMillis }
+                .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
+
+        val corrections = mutableListOf<GrammarCorrection>()
+        var sourceEntryCount = 0
+        for (entry in windowEntries) {
+            val latestReview = latestReviewByEntryId[entry.id] ?: continue
+            if (latestReview.corrections.isNotEmpty()) {
+                sourceEntryCount += 1
+                corrections.addAll(latestReview.corrections)
+            }
+        }
+        return WindowCorrections(sourceEntryCount = sourceEntryCount, corrections = corrections)
+    }
+
+    // Intentional AI fallback boundary: CancellationException is rethrown and fatal Errors propagate,
+    // while unexpected failures degrade to a local digest and capture only the exception class name.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun requestAiDigest(
+        corrections: List<GrammarCorrection>,
+        windowStartMillis: Long,
+        windowEndMillis: Long,
+    ): Pair<DigestAiResult, String?> =
+        try {
+            digestAiClient.generateDigest(
+                corrections = corrections,
+                windowStartMillis = windowStartMillis,
+                windowEndMillis = windowEndMillis,
+            ) to null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            val exceptionType = e::class.simpleName ?: "Exception"
+            DigestAiResult.Failure(
+                ReviewAiError.UnknownError(
+                    detail = "Unexpected error during digest generation",
+                    transient = true,
+                ),
+            ) to exceptionType
+        }
+
+    private data class WindowCorrections(
+        val sourceEntryCount: Int,
+        val corrections: List<GrammarCorrection>,
+    )
 
     private fun errorCauseTag(error: ReviewAiError): String =
         when (error) {

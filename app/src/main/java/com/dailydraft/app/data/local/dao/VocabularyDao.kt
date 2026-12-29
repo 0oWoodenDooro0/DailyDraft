@@ -4,9 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Transaction
 import com.dailydraft.app.data.local.entity.VocabularyItemEntity
-import com.dailydraft.app.data.local.entity.VocabularyUsageEntity
 import com.dailydraft.app.domain.model.MasteryStage
 import kotlinx.coroutines.flow.Flow
 
@@ -61,41 +59,4 @@ interface VocabularyDao {
 
     @Query("DELETE FROM vocabulary_items")
     suspend fun deleteAllItems()
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertUsageIgnore(usage: VocabularyUsageEntity): Long
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertUsages(usages: List<VocabularyUsageEntity>)
-
-    @Query("DELETE FROM vocabulary_usage")
-    suspend fun deleteAllUsages()
-
-    @Transaction
-    suspend fun recordUsageIfFirstForEntry(
-        vocabItemId: Long,
-        entryId: Long,
-        practicedAt: Long,
-    ): Boolean {
-        val rowId =
-            insertUsageIgnore(
-                VocabularyUsageEntity(
-                    vocabItemId = vocabItemId,
-                    entryId = entryId,
-                    detectedAt = practicedAt,
-                ),
-            )
-        if (rowId == -1L) return false
-        recordPracticeAndPromoteIfNew(id = vocabItemId, practicedAt = practicedAt)
-        return true
-    }
-
-    @Query("SELECT * FROM vocabulary_usage ORDER BY vocab_item_id ASC, entry_id ASC")
-    suspend fun getAllUsages(): List<VocabularyUsageEntity>
-
-    @Query("SELECT * FROM vocabulary_usage WHERE entry_id = :entryId")
-    suspend fun getUsagesForEntry(entryId: Long): List<VocabularyUsageEntity>
-
-    @Query("SELECT * FROM vocabulary_usage WHERE vocab_item_id = :vocabItemId")
-    suspend fun getUsagesForItem(vocabItemId: Long): List<VocabularyUsageEntity>
 }

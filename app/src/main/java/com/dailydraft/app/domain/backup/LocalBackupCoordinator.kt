@@ -61,6 +61,9 @@ class LocalBackupCoordinator
 
         fun prepareRestore(jsonText: String): BackupParseResult = LocalBackupValidator.parseAndValidate(jsonText)
 
+        // Intentional restore fault-isolation boundary: CancellationException is rethrown and fatal
+        // Errors propagate, while DB/settings failures log a non-secret DEGRADED event and return Failure.
+        @Suppress("TooGenericExceptionCaught")
         suspend fun confirmRestore(document: LocalBackupDocument): RestoreOutcome {
             val summary =
                 when (val validation = LocalBackupValidator.validate(document)) {

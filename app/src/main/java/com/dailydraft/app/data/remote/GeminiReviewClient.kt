@@ -89,24 +89,22 @@ class GeminiReviewClient(
             }
         }
 
-    private fun hasValidCandidateJson(rawBody: String): Boolean {
-        return try {
+    private fun hasValidCandidateJson(rawBody: String): Boolean =
+        try {
             val root = json.parseToJsonElement(rawBody).jsonObject
-            val candidates = root["candidates"] as? JsonArray ?: return false
-            if (candidates.isEmpty()) return false
+            val candidates = root["candidates"] as? JsonArray
             val parts =
-                (candidates.first() as? JsonObject)
+                (candidates?.firstOrNull() as? JsonObject)
                     ?.get("content")
                     ?.jsonObject
-                    ?.get("parts") as? JsonArray ?: return false
-            val text = ReviewResponseParser.extractResponseText(parts) ?: return false
-            json.parseToJsonElement(text) is JsonObject
+                    ?.get("parts") as? JsonArray
+            val text = parts?.let { ReviewResponseParser.extractResponseText(it) }
+            text != null && json.parseToJsonElement(text) is JsonObject
         } catch (_: SerializationException) {
             false
         } catch (_: IllegalArgumentException) {
             false
         }
-    }
 
     private fun buildReviewRequestBody(
         textSnapshot: String,

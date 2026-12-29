@@ -8,6 +8,7 @@ import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.VocabularyUsageDao
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
@@ -60,6 +61,7 @@ class RoomLocalBackupStoreTest {
                 diaryEntryDao = database.diaryEntryDao(),
                 reviewDao = database.reviewDao(),
                 vocabularyDao = database.vocabularyDao(),
+                vocabularyUsageDao = database.vocabularyUsageDao(),
                 weeklyDigestDao = database.weeklyDigestDao(),
                 transactionRunner = transactionRunner,
             )
@@ -82,7 +84,7 @@ class RoomLocalBackupStoreTest {
             assertEquals(1, exported.weeklyDigests.size)
 
             // Mutate and wipe DB completely before restoring
-            database.vocabularyDao().deleteAllUsages()
+            database.vocabularyUsageDao().deleteAllUsages()
             database.vocabularyDao().deleteAllItems()
             database.reviewDao().deleteAllReviews()
             database.weeklyDigestDao().deleteAllDigests()
@@ -134,6 +136,7 @@ class RoomLocalBackupStoreTest {
                     diaryEntryDao = database.diaryEntryDao(),
                     reviewDao = database.reviewDao(),
                     vocabularyDao = database.vocabularyDao(),
+                    vocabularyUsageDao = database.vocabularyUsageDao(),
                     weeklyDigestDao = failingDigestDao,
                     transactionRunner = transactionRunner,
                 )
@@ -233,6 +236,7 @@ class RoomLocalBackupStoreTest {
             val realEntryDao = database.diaryEntryDao()
             val realReviewDao = database.reviewDao()
             val realVocabDao = database.vocabularyDao()
+            val realUsageDao = database.vocabularyUsageDao()
             val realDigestDao = database.weeklyDigestDao()
             val trackedStore =
                 RoomLocalBackupStore(
@@ -256,10 +260,12 @@ class RoomLocalBackupStoreTest {
                                 if (insideTransaction) readsInsideTransaction++
                                 return realVocabDao.getAllItems()
                             }
-
+                        },
+                    vocabularyUsageDao =
+                        object : VocabularyUsageDao by realUsageDao {
                             override suspend fun getAllUsages(): List<VocabularyUsageEntity> {
                                 if (insideTransaction) readsInsideTransaction++
-                                return realVocabDao.getAllUsages()
+                                return realUsageDao.getAllUsages()
                             }
                         },
                     weeklyDigestDao =
@@ -342,7 +348,7 @@ class RoomLocalBackupStoreTest {
                 ),
             ),
         )
-        database.vocabularyDao().insertUsages(
+        database.vocabularyUsageDao().insertUsages(
             listOf(VocabularyUsageEntity(20L, 2L, 2_000L)),
         )
         database.weeklyDigestDao().insertDigests(

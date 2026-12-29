@@ -9,6 +9,7 @@ import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.VocabularyUsageDao
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.domain.review.TransactionRunner
 import dagger.Module
@@ -66,6 +67,9 @@ object DatabaseModule {
 
     @Provides
     fun provideVocabularyDao(database: DailyDraftDatabase): VocabularyDao = database.vocabularyDao()
+
+    @Provides
+    fun provideVocabularyUsageDao(database: DailyDraftDatabase): VocabularyUsageDao = database.vocabularyUsageDao()
 
     @Provides
     fun provideWeeklyDigestDao(database: DailyDraftDatabase): WeeklyDigestDao = database.weeklyDigestDao()

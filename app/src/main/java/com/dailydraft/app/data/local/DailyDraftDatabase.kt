@@ -7,6 +7,7 @@ import com.dailydraft.app.data.local.converter.DatabaseConverters
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.VocabularyUsageDao
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
@@ -32,6 +33,8 @@ abstract class DailyDraftDatabase : RoomDatabase() {
     abstract fun reviewDao(): ReviewDao
 
     abstract fun vocabularyDao(): VocabularyDao
+
+    abstract fun vocabularyUsageDao(): VocabularyUsageDao
 
     abstract fun weeklyDigestDao(): WeeklyDigestDao
 

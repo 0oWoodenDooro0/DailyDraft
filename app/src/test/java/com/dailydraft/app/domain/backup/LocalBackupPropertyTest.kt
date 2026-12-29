@@ -83,6 +83,7 @@ class LocalBackupPropertyTest {
                 diaryEntryDao = database.diaryEntryDao(),
                 reviewDao = database.reviewDao(),
                 vocabularyDao = database.vocabularyDao(),
+                vocabularyUsageDao = database.vocabularyUsageDao(),
                 weeklyDigestDao = database.weeklyDigestDao(),
                 transactionRunner = transactionRunner,
             )

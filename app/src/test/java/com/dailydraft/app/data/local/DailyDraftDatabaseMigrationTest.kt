@@ -66,7 +66,7 @@ class DailyDraftDatabaseMigrationTest {
             assertEquals(10L, vocabItem?.sourceEntryId)
             assertEquals(20L, vocabItem?.sourceReviewId)
 
-            val usages = database.vocabularyDao().getUsagesForEntry(10L)
+            val usages = database.vocabularyUsageDao().getUsagesForEntry(10L)
             assertEquals(1, usages.size)
             assertEquals(30L, usages.single().vocabItemId)
 
