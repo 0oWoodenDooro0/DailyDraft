@@ -48,119 +48,20 @@ object LocalBackupValidator {
     }
 
     fun validate(document: LocalBackupDocument): BackupValidationResult {
-        if (document.schemaVersion != LocalBackupDocument.CURRENT_SCHEMA_VERSION) {
-            return invalid(
-                "Unsupported backup schema version: ${document.schemaVersion}. Expected ${LocalBackupDocument.CURRENT_SCHEMA_VERSION}.",
-            )
+        val scope = ValidationScope()
+        val validationError =
+            if (document.schemaVersion != LocalBackupDocument.CURRENT_SCHEMA_VERSION) {
+                "Unsupported backup schema version: ${document.schemaVersion}. Expected ${LocalBackupDocument.CURRENT_SCHEMA_VERSION}."
+            } else {
+                validateSettings(document.settings)
+                    ?: validateDiaryEntries(document.diaryEntries, scope)
+                    ?: validateReviews(document.reviews, scope)
+                    ?: validateVocabulary(document.vocabularyItems, document.vocabularyUsages, scope)
+                    ?: validateWeeklyDigests(document.weeklyDigests)
+            }
+        if (validationError != null) {
+            return BackupValidationResult.Invalid(validationError)
         }
-
-        validateSettings(document.settings)?.let { return invalid(it) }
-
-        val entryIds = HashSet<Long>(document.diaryEntries.size)
-        for (entry in document.diaryEntries) {
-            if (entry.id <= 0L) return invalid("Diary entry has non-positive ID: ${entry.id}.")
-            if (!entryIds.add(entry.id)) return invalid("Duplicate diary entry ID: ${entry.id}.")
-            if (entry.wordCount < 0) return invalid("Diary entry ${entry.id} has negative word count.")
-            if (entry.reviewStatus !in validReviewStatuses) {
-                return invalid("Diary entry ${entry.id} has invalid reviewStatus: '${entry.reviewStatus}'.")
-            }
-            if (entry.pendingReviewDepth != null && entry.pendingReviewDepth !in validReviewDepths) {
-                return invalid("Diary entry ${entry.id} has invalid pendingReviewDepth: '${entry.pendingReviewDepth}'.")
-            }
-        }
-
-        val reviewEntryById = HashMap<Long, Long>(document.reviews.size)
-        for (review in document.reviews) {
-            if (review.id <= 0L) return invalid("Review has non-positive ID: ${review.id}.")
-            if (reviewEntryById.containsKey(review.id)) return invalid("Duplicate review ID: ${review.id}.")
-            if (review.entryId !in entryIds) {
-                return invalid("Review ${review.id} references missing diary entry ID: ${review.entryId}.")
-            }
-            if (review.depth !in validReviewDepths) {
-                return invalid("Review ${review.id} has invalid depth: '${review.depth}'.")
-            }
-            if (!ReviewSettings.isValidModelId(review.modelId)) {
-                return invalid("Review ${review.id} has invalid modelId.")
-            }
-            if (!isValidBandScore(review.grammarBand)) {
-                return invalid("Review ${review.id} has invalid grammarBand: ${review.grammarBand}.")
-            }
-            if (!isValidBandScore(review.lexicalBand)) {
-                return invalid("Review ${review.id} has invalid lexicalBand: ${review.lexicalBand}.")
-            }
-            if (!isValidCorrectionsJson(review.correctionsJson)) {
-                return invalid("Review ${review.id} has malformed correctionsJson.")
-            }
-            if (!isValidVocabularyUpgradesJson(review.vocabularyUpgradesJson)) {
-                return invalid("Review ${review.id} has malformed vocabularyUpgradesJson.")
-            }
-            reviewEntryById[review.id] = review.entryId
-        }
-
-        val vocabIds = HashSet<Long>(document.vocabularyItems.size)
-        val normalizedExpressions = HashSet<String>(document.vocabularyItems.size)
-        for (item in document.vocabularyItems) {
-            if (item.id <= 0L) return invalid("Vocabulary item has non-positive ID: ${item.id}.")
-            if (!vocabIds.add(item.id)) return invalid("Duplicate vocabulary item ID: ${item.id}.")
-            if (!normalizedExpressions.add(item.normalizedExpression)) {
-                return invalid("Duplicate vocabulary normalizedExpression: '${item.normalizedExpression}'.")
-            }
-            if (item.stage !in validMasteryStages) {
-                return invalid("Vocabulary item ${item.id} has invalid stage: '${item.stage}'.")
-            }
-            if (item.practiceCount < 0) {
-                return invalid("Vocabulary item ${item.id} has negative practiceCount.")
-            }
-            val sourceEntryId = item.sourceEntryId
-            if (sourceEntryId != null && sourceEntryId !in entryIds) {
-                return invalid("Vocabulary item ${item.id} references missing sourceEntryId: $sourceEntryId.")
-            }
-            val sourceReviewId = item.sourceReviewId
-            if (sourceReviewId != null) {
-                val reviewEntryId =
-                    reviewEntryById[sourceReviewId]
-                        ?: return invalid(
-                            "Vocabulary item ${item.id} references missing sourceReviewId: $sourceReviewId.",
-                        )
-                if (sourceEntryId != null && reviewEntryId != sourceEntryId) {
-                    return invalid(
-                        "Vocabulary item ${item.id} sourceReviewId $sourceReviewId belongs to entry $reviewEntryId, not $sourceEntryId.",
-                    )
-                }
-            }
-        }
-
-        val usageKeys = HashSet<Pair<Long, Long>>(document.vocabularyUsages.size)
-        for (usage in document.vocabularyUsages) {
-            if (usage.vocabItemId !in vocabIds) {
-                return invalid("Vocabulary usage references missing vocabItemId: ${usage.vocabItemId}.")
-            }
-            if (usage.entryId !in entryIds) {
-                return invalid("Vocabulary usage references missing entryId: ${usage.entryId}.")
-            }
-            if (!usageKeys.add(usage.vocabItemId to usage.entryId)) {
-                return invalid("Duplicate vocabulary usage for (${usage.vocabItemId}, ${usage.entryId}).")
-            }
-        }
-
-        val digestIds = HashSet<Long>(document.weeklyDigests.size)
-        for (digest in document.weeklyDigests) {
-            if (digest.id <= 0L) return invalid("Weekly digest has non-positive ID: ${digest.id}.")
-            if (!digestIds.add(digest.id)) return invalid("Duplicate weekly digest ID: ${digest.id}.")
-            if (digest.sourceEntryCount < 0) {
-                return invalid("Weekly digest ${digest.id} has negative sourceEntryCount.")
-            }
-            if (digest.sourceCorrectionCount < 0) {
-                return invalid("Weekly digest ${digest.id} has negative sourceCorrectionCount.")
-            }
-            if (digest.windowEndMillis < digest.windowStartMillis) {
-                return invalid("Weekly digest ${digest.id} has windowEndMillis before windowStartMillis.")
-            }
-            if (!isValidPatternsJson(digest.patternsJson)) {
-                return invalid("Weekly digest ${digest.id} has malformed patternsJson.")
-            }
-        }
-
         return BackupValidationResult.Valid(
             BackupSummary(
                 entryCount = document.diaryEntries.size,
@@ -188,19 +89,188 @@ object LocalBackupValidator {
         return null
     }
 
-    private fun isValidCorrectionsJson(raw: String): Boolean =
-        try {
-            json.decodeFromString<List<GrammarCorrection>>(raw)
-            true
-        } catch (_: SerializationException) {
-            false
-        } catch (_: IllegalArgumentException) {
-            false
+    private fun validateDiaryEntries(
+        entries: List<BackupDiaryEntry>,
+        scope: ValidationScope,
+    ): String? =
+        entries.firstNotNullOfOrNull { entry ->
+            when {
+                entry.id <= 0L -> {
+                    "Diary entry has non-positive ID: ${entry.id}."
+                }
+
+                !scope.entryIds.add(entry.id) -> {
+                    "Duplicate diary entry ID: ${entry.id}."
+                }
+
+                entry.wordCount < 0 -> {
+                    "Diary entry ${entry.id} has negative word count."
+                }
+
+                entry.reviewStatus !in validReviewStatuses -> {
+                    "Diary entry ${entry.id} has invalid reviewStatus: '${entry.reviewStatus}'."
+                }
+
+                entry.pendingReviewDepth != null && entry.pendingReviewDepth !in validReviewDepths -> {
+                    "Diary entry ${entry.id} has invalid pendingReviewDepth: '${entry.pendingReviewDepth}'."
+                }
+
+                else -> {
+                    null
+                }
+            }
         }
 
-    private fun isValidVocabularyUpgradesJson(raw: String): Boolean =
+    private fun validateReviews(
+        reviews: List<BackupReview>,
+        scope: ValidationScope,
+    ): String? =
+        reviews.firstNotNullOfOrNull { review ->
+            when {
+                review.id <= 0L -> {
+                    "Review has non-positive ID: ${review.id}."
+                }
+
+                scope.reviewEntryById.containsKey(review.id) -> {
+                    "Duplicate review ID: ${review.id}."
+                }
+
+                review.entryId !in scope.entryIds -> {
+                    "Review ${review.id} references missing diary entry ID: ${review.entryId}."
+                }
+
+                review.depth !in validReviewDepths -> {
+                    "Review ${review.id} has invalid depth: '${review.depth}'."
+                }
+
+                !ReviewSettings.isValidModelId(review.modelId) -> {
+                    "Review ${review.id} has invalid modelId."
+                }
+
+                !isValidBandScore(review.grammarBand) -> {
+                    "Review ${review.id} has invalid grammarBand: ${review.grammarBand}."
+                }
+
+                !isValidBandScore(review.lexicalBand) -> {
+                    "Review ${review.id} has invalid lexicalBand: ${review.lexicalBand}."
+                }
+
+                !isValidListJson<GrammarCorrection>(review.correctionsJson) -> {
+                    "Review ${review.id} has malformed correctionsJson."
+                }
+
+                !isValidListJson<VocabularyUpgrade>(review.vocabularyUpgradesJson) -> {
+                    "Review ${review.id} has malformed vocabularyUpgradesJson."
+                }
+
+                else -> {
+                    scope.reviewEntryById[review.id] = review.entryId
+                    null
+                }
+            }
+        }
+
+    private fun validateVocabulary(
+        items: List<BackupVocabularyItem>,
+        usages: List<BackupVocabularyUsage>,
+        scope: ValidationScope,
+    ): String? {
+        val itemError =
+            items.firstNotNullOfOrNull { item ->
+                if (item.id <= 0L) {
+                    "Vocabulary item has non-positive ID: ${item.id}."
+                } else if (!scope.vocabIds.add(item.id)) {
+                    "Duplicate vocabulary item ID: ${item.id}."
+                } else if (!scope.normalizedExpressions.add(item.normalizedExpression)) {
+                    "Duplicate vocabulary normalizedExpression: '${item.normalizedExpression}'."
+                } else if (item.stage !in validMasteryStages) {
+                    "Vocabulary item ${item.id} has invalid stage: '${item.stage}'."
+                } else if (item.practiceCount < 0) {
+                    "Vocabulary item ${item.id} has negative practiceCount."
+                } else if (item.sourceEntryId != null && item.sourceEntryId !in scope.entryIds) {
+                    "Vocabulary item ${item.id} references missing sourceEntryId: ${item.sourceEntryId}."
+                } else {
+                    vocabularySourceError(item, scope)
+                }
+            }
+        if (itemError != null) {
+            return itemError
+        }
+        val usageKeys = HashSet<Pair<Long, Long>>(usages.size)
+        return usages.firstNotNullOfOrNull { usage ->
+            when {
+                usage.vocabItemId !in scope.vocabIds -> {
+                    "Vocabulary usage references missing vocabItemId: ${usage.vocabItemId}."
+                }
+
+                usage.entryId !in scope.entryIds -> {
+                    "Vocabulary usage references missing entryId: ${usage.entryId}."
+                }
+
+                !usageKeys.add(usage.vocabItemId to usage.entryId) -> {
+                    "Duplicate vocabulary usage for (${usage.vocabItemId}, ${usage.entryId})."
+                }
+
+                else -> {
+                    null
+                }
+            }
+        }
+    }
+
+    private fun vocabularySourceError(
+        item: BackupVocabularyItem,
+        scope: ValidationScope,
+    ): String? {
+        val sourceReviewId = item.sourceReviewId ?: return null
+        val reviewEntryId =
+            scope.reviewEntryById[sourceReviewId]
+                ?: return "Vocabulary item ${item.id} references missing sourceReviewId: $sourceReviewId."
+        if (item.sourceEntryId != null && reviewEntryId != item.sourceEntryId) {
+            return "Vocabulary item ${item.id} sourceReviewId $sourceReviewId belongs to entry $reviewEntryId, " +
+                "not ${item.sourceEntryId}."
+        }
+        return null
+    }
+
+    private fun validateWeeklyDigests(digests: List<BackupWeeklyDigest>): String? {
+        val digestIds = HashSet<Long>(digests.size)
+        return digests.firstNotNullOfOrNull { digest ->
+            when {
+                digest.id <= 0L -> {
+                    "Weekly digest has non-positive ID: ${digest.id}."
+                }
+
+                !digestIds.add(digest.id) -> {
+                    "Duplicate weekly digest ID: ${digest.id}."
+                }
+
+                digest.sourceEntryCount < 0 -> {
+                    "Weekly digest ${digest.id} has negative sourceEntryCount."
+                }
+
+                digest.sourceCorrectionCount < 0 -> {
+                    "Weekly digest ${digest.id} has negative sourceCorrectionCount."
+                }
+
+                digest.windowEndMillis < digest.windowStartMillis -> {
+                    "Weekly digest ${digest.id} has windowEndMillis before windowStartMillis."
+                }
+
+                !isValidPatternsJson(digest.patternsJson) -> {
+                    "Weekly digest ${digest.id} has malformed patternsJson."
+                }
+
+                else -> {
+                    null
+                }
+            }
+        }
+    }
+
+    private inline fun <reified T> isValidListJson(raw: String): Boolean =
         try {
-            json.decodeFromString<List<VocabularyUpgrade>>(raw)
+            json.decodeFromString<List<T>>(raw)
             true
         } catch (_: SerializationException) {
             false
@@ -230,5 +300,10 @@ object LocalBackupValidator {
         }
     }
 
-    private fun invalid(reason: String): BackupValidationResult.Invalid = BackupValidationResult.Invalid(reason)
+    private class ValidationScope {
+        val entryIds = HashSet<Long>()
+        val reviewEntryById = HashMap<Long, Long>()
+        val vocabIds = HashSet<Long>()
+        val normalizedExpressions = HashSet<String>()
+    }
 }

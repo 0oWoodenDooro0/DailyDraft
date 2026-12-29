@@ -89,20 +89,11 @@ class ReviewCoordinator
                             )
                             persisted
                         }
-                    try {
-                        reviewSubmittedHook.onReviewSubmitted(
-                            entryId = entryId,
-                            reviewId = savedReview.id,
-                            reviewedTextSnapshot = snapshot,
-                        )
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        degradedEventLogger.warn(
-                            TAG,
-                            "status=\"DEGRADED\" component=\"ReviewCoordinator\" cause=\"REVIEW_SUBMITTED_HOOK_FAILED\" entryId=$entryId reviewId=${savedReview.id} errorType=\"${e::class.simpleName}\"",
-                        )
-                    }
+                    notifyReviewSubmittedHook(
+                        entryId = entryId,
+                        reviewId = savedReview.id,
+                        snapshot = snapshot,
+                    )
                     ReviewSubmissionResult.Success(savedReview)
                 }
 
@@ -130,6 +121,30 @@ class ReviewCoordinator
                         ReviewSubmissionResult.Failed(entryId = entryId, depth = depth, error = error)
                     }
                 }
+            }
+        }
+
+        // Intentional post-commit hook fault-isolation boundary: CancellationException is rethrown and
+        // fatal Errors propagate, while hook failures log a non-secret DEGRADED event without failing the review.
+        @Suppress("TooGenericExceptionCaught")
+        private suspend fun notifyReviewSubmittedHook(
+            entryId: Long,
+            reviewId: Long,
+            snapshot: String,
+        ) {
+            try {
+                reviewSubmittedHook.onReviewSubmitted(
+                    entryId = entryId,
+                    reviewId = reviewId,
+                    reviewedTextSnapshot = snapshot,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                degradedEventLogger.warn(
+                    TAG,
+                    "status=\"DEGRADED\" component=\"ReviewCoordinator\" cause=\"REVIEW_SUBMITTED_HOOK_FAILED\" entryId=$entryId reviewId=$reviewId errorType=\"${e::class.simpleName}\"",
+                )
             }
         }
 

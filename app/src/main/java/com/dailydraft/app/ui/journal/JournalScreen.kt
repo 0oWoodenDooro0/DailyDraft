@@ -94,24 +94,7 @@ fun JournalScreen(
 
     Scaffold(
         modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "DailyDraft",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                },
-                actions = {
-                    IconButton(onClick = onNewEntry) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "New diary entry",
-                        )
-                    }
-                },
-            )
-        },
+        topBar = { JournalTopBar(onNewEntry = onNewEntry) },
     ) { innerPadding ->
         LazyColumn(
             modifier =
@@ -127,63 +110,23 @@ fun JournalScreen(
                     onClick = onContinueTodayDraft,
                 )
             }
-
             item(key = "search_field") {
-                OutlinedTextField(
-                    value = uiState.filter.query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = null,
-                        )
-                    },
-                    placeholder = { Text("Search entries") },
-                    label = { Text("Search journal") },
+                JournalSearchField(
+                    query = uiState.filter.query,
+                    onQueryChange = onQueryChange,
                 )
             }
-
             item(key = "status_filter_chips") {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = uiState.filter.status == null,
-                        onClick = { onStatusFilterChange(null) },
-                        label = { Text("All") },
-                    )
-                    StatusChipLabels.forEach { (status, label) ->
-                        FilterChip(
-                            selected = uiState.filter.status == status,
-                            onClick = { onStatusFilterChange(status) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
+                StatusFilterChips(
+                    selectedStatus = uiState.filter.status,
+                    onStatusFilterChange = onStatusFilterChange,
+                )
             }
-
             item(key = "date_range_chips") {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    JournalDateRange.options.forEach { range ->
-                        FilterChip(
-                            selected = uiState.filter.dateRange == range,
-                            onClick = { onDateRangeChange(range) },
-                            label = { Text(JournalDateRange.labelOf(range)) },
-                        )
-                    }
-                }
+                DateRangeFilterChips(
+                    selectedRange = uiState.filter.dateRange,
+                    onDateRangeChange = onDateRangeChange,
+                )
             }
 
             if (uiState.entries.isNotEmpty()) {
@@ -212,34 +155,130 @@ fun JournalScreen(
                 }
             } else if (!uiState.isLoading) {
                 item(key = "empty_state") {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp, horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.EditNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "No diary entries yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Start writing today's draft to practice toward IELTS Task 1 and Task 2 milestones.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    EmptyJournalState()
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JournalTopBar(onNewEntry: () -> Unit) {
+    TopAppBar(
+        title = {
+            Text(
+                text = "DailyDraft",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+        },
+        actions = {
+            IconButton(onClick = onNewEntry) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "New diary entry",
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun JournalSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = null,
+            )
+        },
+        placeholder = { Text("Search entries") },
+        label = { Text("Search journal") },
+    )
+}
+
+@Composable
+private fun StatusFilterChips(
+    selectedStatus: ReviewStatus?,
+    onStatusFilterChange: (ReviewStatus?) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = selectedStatus == null,
+            onClick = { onStatusFilterChange(null) },
+            label = { Text("All") },
+        )
+        StatusChipLabels.forEach { (status, label) ->
+            FilterChip(
+                selected = selectedStatus == status,
+                onClick = { onStatusFilterChange(status) },
+                label = { Text(label) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateRangeFilterChips(
+    selectedRange: JournalDateRange,
+    onDateRangeChange: (JournalDateRange) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        JournalDateRange.options.forEach { range ->
+            FilterChip(
+                selected = selectedRange == range,
+                onClick = { onDateRangeChange(range) },
+                label = { Text(JournalDateRange.labelOf(range)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyJournalState() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 48.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.EditNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "No diary entries yet",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Start writing today's draft to practice toward IELTS Task 1 and Task 2 milestones.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

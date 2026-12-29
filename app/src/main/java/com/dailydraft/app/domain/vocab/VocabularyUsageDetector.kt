@@ -4,6 +4,7 @@ import com.dailydraft.app.domain.model.VocabularyItem
 
 object VocabularyUsageDetector {
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val ES_SUFFIX_LAST_CHARS = setOf('s', 'x', 'z', 'o')
     private val NON_INFLECTED_TAIL_WORDS =
         setOf(
             "a",
@@ -91,9 +92,8 @@ object VocabularyUsageDetector {
         val seenIds = mutableSetOf<Long>()
         val matched = mutableListOf<VocabularyItem>()
         for (item in items) {
-            if (item.id in seenIds) continue
-            val regex = buildPhraseRegex(item.expression) ?: continue
-            if (regex.containsMatchIn(text)) {
+            val regex = if (item.id in seenIds) null else buildPhraseRegex(item.expression)
+            if (regex != null && regex.containsMatchIn(text)) {
                 seenIds.add(item.id)
                 matched.add(item)
             }
@@ -140,18 +140,24 @@ object VocabularyUsageDetector {
 
         IRREGULAR_FORMS[word]?.let { forms.addAll(it) }
 
+        addPluralForms(word, forms)
+        addPastForms(word, forms)
+        addProgressiveForms(word, forms)
+        return forms
+    }
+
+    private fun addPluralForms(
+        word: String,
+        forms: MutableSet<String>,
+    ) {
         val last = word.last()
         val endsWithConsonantY = last == 'y' && !isVowel(word[word.length - 2])
 
-        // Plural / 3rd-person singular
         forms.add("${word}s")
         if (endsWithConsonantY) {
             forms.add("${word.dropLast(1)}ies")
         }
-        if (
-            last == 's' || last == 'x' || last == 'z' || last == 'o' ||
-            word.endsWith("ch") || word.endsWith("sh")
-        ) {
+        if (last in ES_SUFFIX_LAST_CHARS || word.endsWith("ch") || word.endsWith("sh")) {
             forms.add("${word}es")
         }
         if (word.length >= 3 && word.endsWith("fe")) {
@@ -159,8 +165,15 @@ object VocabularyUsageDetector {
         } else if (word.length >= 3 && last == 'f') {
             forms.add("${word.dropLast(1)}ves")
         }
+    }
 
-        // Past / past participle
+    private fun addPastForms(
+        word: String,
+        forms: MutableSet<String>,
+    ) {
+        val last = word.last()
+        val endsWithConsonantY = last == 'y' && !isVowel(word[word.length - 2])
+
         when {
             endsWithConsonantY -> {
                 forms.add("${word.dropLast(1)}ied")
@@ -177,8 +190,13 @@ object VocabularyUsageDetector {
                 }
             }
         }
+    }
 
-        // Progressive / gerund
+    private fun addProgressiveForms(
+        word: String,
+        forms: MutableSet<String>,
+    ) {
+        val last = word.last()
         when {
             word.length >= 3 && word.endsWith("ie") -> {
                 forms.add("${word.dropLast(2)}ying")
@@ -195,8 +213,6 @@ object VocabularyUsageDetector {
                 }
             }
         }
-
-        return forms
     }
 
     private fun isCvcDoublingCandidate(word: String): Boolean {

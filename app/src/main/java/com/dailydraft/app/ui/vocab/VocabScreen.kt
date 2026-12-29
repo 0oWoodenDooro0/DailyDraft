@@ -76,33 +76,13 @@ fun VocabScreen(
     var pendingDelete by remember { mutableStateOf<VocabularyItem?>(null) }
 
     pendingDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(text = "Remove vocabulary item?") },
-            text = {
-                Text(
-                    text = "Remove \"${item.expression}\" and its practice history from your Vocabulary Bank?",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+        DeleteVocabularyDialog(
+            item = item,
+            onConfirm = {
+                onDeleteItem(item.id)
+                pendingDelete = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteItem(item.id)
-                        pendingDelete = null
-                    },
-                ) {
-                    Text(
-                        text = "Remove",
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text(text = "Cancel")
-                }
-            },
+            onDismiss = { pendingDelete = null },
         )
     }
 
@@ -125,65 +105,121 @@ fun VocabScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VocabFilter.entries.forEach { filter ->
-                    val count = uiState.countFor(filter)
-                    FilterChip(
-                        selected = uiState.selectedFilter == filter,
-                        onClick = { onSelectFilter(filter) },
-                        label = {
-                            Text(text = "${filter.label} ($count)")
-                        },
-                    )
-                }
+            VocabFilterRow(
+                uiState = uiState,
+                onSelectFilter = onSelectFilter,
+            )
+            VocabContent(
+                uiState = uiState,
+                onUpdateStage = onUpdateStage,
+                onDeleteClick = { pendingDelete = it },
+                onOpenSourceEntry = onOpenSourceEntry,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeleteVocabularyDialog(
+    item: VocabularyItem,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Remove vocabulary item?") },
+        text = {
+            Text(
+                text = "Remove \"${item.expression}\" and its practice history from your Vocabulary Bank?",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "Remove",
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
+    )
+}
 
-            when {
-                uiState.isLoading -> {
-                    Unit
-                }
+@Composable
+private fun VocabFilterRow(
+    uiState: VocabUiState,
+    onSelectFilter: (VocabFilter) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        VocabFilter.entries.forEach { filter ->
+            val count = uiState.countFor(filter)
+            FilterChip(
+                selected = uiState.selectedFilter == filter,
+                onClick = { onSelectFilter(filter) },
+                label = {
+                    Text(text = "${filter.label} ($count)")
+                },
+            )
+        }
+    }
+}
 
-                uiState.allItems.isEmpty() -> {
-                    EmptyVocabState(
-                        title = "Your Vocabulary Bank is empty",
-                        message =
-                            "Save Vocabulary Upgrade suggestions from your AI reviews to track reuse " +
-                                "across future diary entries.",
+@Composable
+private fun VocabContent(
+    uiState: VocabUiState,
+    onUpdateStage: (Long, MasteryStage) -> Unit,
+    onDeleteClick: (VocabularyItem) -> Unit,
+    onOpenSourceEntry: (Long) -> Unit,
+) {
+    when {
+        uiState.isLoading -> {
+            Unit
+        }
+
+        uiState.allItems.isEmpty() -> {
+            EmptyVocabState(
+                title = "Your Vocabulary Bank is empty",
+                message =
+                    "Save Vocabulary Upgrade suggestions from your AI reviews to track reuse " +
+                        "across future diary entries.",
+            )
+        }
+
+        uiState.filteredItems.isEmpty() -> {
+            EmptyVocabState(
+                title = "No ${uiState.selectedFilter.label.lowercase()} expressions",
+                message = "Switch filters above to view saved expressions in other mastery stages.",
+            )
+        }
+
+        else -> {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(
+                    items = uiState.filteredItems,
+                    key = { it.id },
+                ) { item ->
+                    VocabularyItemCard(
+                        item = item,
+                        onUpdateStage = { stage -> onUpdateStage(item.id, stage) },
+                        onDeleteClick = { onDeleteClick(item) },
+                        onOpenSourceEntry = { entryId -> onOpenSourceEntry(entryId) },
                     )
-                }
-
-                uiState.filteredItems.isEmpty() -> {
-                    EmptyVocabState(
-                        title = "No ${uiState.selectedFilter.label.lowercase()} expressions",
-                        message = "Switch filters above to view saved expressions in other mastery stages.",
-                    )
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            items = uiState.filteredItems,
-                            key = { it.id },
-                        ) { item ->
-                            VocabularyItemCard(
-                                item = item,
-                                onUpdateStage = { stage -> onUpdateStage(item.id, stage) },
-                                onDeleteClick = { pendingDelete = item },
-                                onOpenSourceEntry = { entryId -> onOpenSourceEntry(entryId) },
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -211,29 +247,10 @@ private fun VocabularyItemCard(
                     .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = item.expression,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                PracticeCountBadge(practiceCount = item.practiceCount)
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete ${item.expression}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            VocabularyItemHeader(
+                item = item,
+                onDeleteClick = onDeleteClick,
+            )
 
             if (item.explanation.isNotBlank()) {
                 Text(
@@ -252,48 +269,93 @@ private fun VocabularyItemCard(
                 )
             }
 
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MasteryStage.entries.forEach { stage ->
-                    val label =
-                        when (stage) {
-                            MasteryStage.NEW -> "New"
-                            MasteryStage.PRACTICING -> "Practicing"
-                            MasteryStage.MASTERED -> "Mastered"
-                        }
-                    FilterChip(
-                        selected = item.stage == stage,
-                        onClick = { onUpdateStage(stage) },
-                        label = { Text(text = label, style = MaterialTheme.typography.labelSmall) },
-                    )
-                }
-            }
+            MasteryStageChips(
+                selectedStage = item.stage,
+                onUpdateStage = onUpdateStage,
+            )
 
-            val sourceEntryId = item.sourceEntryId
-            if (sourceEntryId != null) {
-                TextButton(
-                    onClick = { onOpenSourceEntry(sourceEntryId) },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Source entry",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
+            item.sourceEntryId?.let { sourceEntryId ->
+                SourceEntryButton(onClick = { onOpenSourceEntry(sourceEntryId) })
             }
         }
+    }
+}
+
+@Composable
+private fun VocabularyItemHeader(
+    item: VocabularyItem,
+    onDeleteClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = item.expression,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        PracticeCountBadge(practiceCount = item.practiceCount)
+        IconButton(
+            onClick = onDeleteClick,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = "Delete ${item.expression}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MasteryStageChips(
+    selectedStage: MasteryStage,
+    onUpdateStage: (MasteryStage) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MasteryStage.entries.forEach { stage ->
+            val label =
+                when (stage) {
+                    MasteryStage.NEW -> "New"
+                    MasteryStage.PRACTICING -> "Practicing"
+                    MasteryStage.MASTERED -> "Mastered"
+                }
+            FilterChip(
+                selected = selectedStage == stage,
+                onClick = { onUpdateStage(stage) },
+                label = { Text(text = label, style = MaterialTheme.typography.labelSmall) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceEntryButton(onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Description,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = "Source entry",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = 6.dp),
+        )
     }
 }
 

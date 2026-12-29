@@ -1,12 +1,15 @@
 package com.dailydraft.app.data.repository
 
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.VocabularyUsageDao
 import com.dailydraft.app.data.local.entity.VocabularyItemEntity
+import com.dailydraft.app.data.local.entity.VocabularyUsageEntity
 import com.dailydraft.app.data.local.mapper.EntityMappers.toDomain
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.VocabularyItem
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.TransactionRunner
 import com.dailydraft.app.domain.review.VocabularySaveResult
 import com.dailydraft.app.domain.vocab.ExpressionNormalizer
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +20,8 @@ class RoomVocabularyRepository
     @Inject
     constructor(
         private val vocabularyDao: VocabularyDao,
+        private val vocabularyUsageDao: VocabularyUsageDao,
+        private val transactionRunner: TransactionRunner,
     ) : VocabularyRepository {
         override fun observeItems(stage: MasteryStage?): Flow<List<VocabularyItem>> {
             val source =
@@ -98,9 +103,17 @@ class RoomVocabularyRepository
             entryId: Long,
             detectedAt: Long,
         ): Boolean =
-            vocabularyDao.recordUsageIfFirstForEntry(
-                vocabItemId = vocabItemId,
-                entryId = entryId,
-                practicedAt = detectedAt,
-            )
+            transactionRunner.runInTransaction {
+                val rowId =
+                    vocabularyUsageDao.insertUsageIgnore(
+                        VocabularyUsageEntity(
+                            vocabItemId = vocabItemId,
+                            entryId = entryId,
+                            detectedAt = detectedAt,
+                        ),
+                    )
+                if (rowId == -1L) return@runInTransaction false
+                vocabularyDao.recordPracticeAndPromoteIfNew(id = vocabItemId, practicedAt = detectedAt)
+                true
+            }
     }

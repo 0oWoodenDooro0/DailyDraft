@@ -295,6 +295,33 @@ class GeminiReviewClientTest {
             assertFalse(error.userMessage.contains(testKey))
         }
 
+    @Test
+    fun testConnectionRejectsMalformedOrEmptyCandidateBodies() =
+        runTest {
+            val invalidBodies =
+                listOf(
+                    "not-json",
+                    """{}""",
+                    """{"candidates":[]}""",
+                    """{"candidates":["unexpected"]}""",
+                    """{"candidates":[{"content":"unexpected"}]}""",
+                    """{"candidates":[{"content":{"parts":[]}}]}""",
+                    """{"candidates":[{"content":{"parts":[{"text":"not-json-object"}]}}]}""",
+                    """{"candidates":[{"content":{"parts":[{"text":"[]"}]}}]}""",
+                )
+
+            invalidBodies.forEach { body ->
+                server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+                val result = client.testConnection(testKey, "gemini-3.5-flash-lite")
+                assertTrue("Expected failure for body=$body", result is ConnectionTestResult.Failure)
+                val error = (result as ConnectionTestResult.Failure).error
+                assertTrue(
+                    "Expected MalformedResponse for body=$body but got $error",
+                    error is ReviewAiError.MalformedResponse,
+                )
+            }
+        }
+
     private fun validGeminiResponse(): String {
         val inner =
             """

@@ -3,6 +3,7 @@ package com.dailydraft.app.data.backup
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.VocabularyUsageDao
 import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
@@ -32,6 +33,7 @@ class RoomLocalBackupStore
         private val diaryEntryDao: DiaryEntryDao,
         private val reviewDao: ReviewDao,
         private val vocabularyDao: VocabularyDao,
+        private val vocabularyUsageDao: VocabularyUsageDao,
         private val weeklyDigestDao: WeeklyDigestDao,
         private val transactionRunner: TransactionRunner,
     ) : LocalBackupStore {
@@ -40,7 +42,7 @@ class RoomLocalBackupStore
                 val entries = diaryEntryDao.getAllEntries().map { it.toBackup() }
                 val reviews = reviewDao.getAllReviews().map { it.toBackup() }
                 val vocabItems = vocabularyDao.getAllItems().map { it.toBackup() }
-                val vocabUsages = vocabularyDao.getAllUsages().map { it.toBackup() }
+                val vocabUsages = vocabularyUsageDao.getAllUsages().map { it.toBackup() }
                 val weeklyDigests =
                     weeklyDigestDao
                         .getAllDigests()
@@ -64,7 +66,7 @@ class RoomLocalBackupStore
 
             transactionRunner.runInTransaction {
                 // Delete child tables before parent tables so SQLite FK constraints remain satisfied.
-                vocabularyDao.deleteAllUsages()
+                vocabularyUsageDao.deleteAllUsages()
                 vocabularyDao.deleteAllItems()
                 reviewDao.deleteAllReviews()
                 weeklyDigestDao.deleteAllDigests()
@@ -74,7 +76,7 @@ class RoomLocalBackupStore
                 if (entries.isNotEmpty()) diaryEntryDao.insertEntries(entries)
                 if (reviews.isNotEmpty()) reviewDao.insertReviews(reviews)
                 if (vocabItems.isNotEmpty()) vocabularyDao.insertItems(vocabItems)
-                if (vocabUsages.isNotEmpty()) vocabularyDao.insertUsages(vocabUsages)
+                if (vocabUsages.isNotEmpty()) vocabularyUsageDao.insertUsages(vocabUsages)
                 if (digests.isNotEmpty()) weeklyDigestDao.insertDigests(digests)
             }
         }

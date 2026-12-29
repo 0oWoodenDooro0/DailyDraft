@@ -71,34 +71,19 @@ fun BandTrendChart(
     modifier: Modifier = Modifier,
 ) {
     if (points.isEmpty()) {
-        Column(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp, horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Insights,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
-            Text(
-                text = "Complete a review to plot your band score trend.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+        BandTrendEmptyState(modifier = modifier)
         return
     }
 
     val grammarColor = MaterialTheme.colorScheme.primary
     val lexicalColor = MaterialTheme.colorScheme.secondary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val dotOutlineColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val colors =
+        BandChartColors(
+            grammar = grammarColor,
+            lexical = lexicalColor,
+            grid = MaterialTheme.colorScheme.outlineVariant,
+            dotOutline = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
 
     val (axisMin, axisMax) = remember(points) { computeBandAxisRange(points) }
     val axisMid = (axisMin + axisMax) / 2.0
@@ -130,161 +115,229 @@ fun BandTrendChart(
                     .height(168.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
-                modifier =
-                    Modifier
-                        .width(34.dp)
-                        .fillMaxHeight()
-                        .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(
-                    text = formatBand(axisMax),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = formatBand(axisMid),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = formatBand(axisMin),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
+            BandTrendYAxis(axisMax = axisMax, axisMid = axisMid, axisMin = axisMin)
             Spacer(modifier = Modifier.width(8.dp))
-
-            Canvas(
+            BandTrendCanvas(
+                points = points,
+                axisMin = axisMin,
+                axisMid = axisMid,
+                axisMax = axisMax,
+                summaryDescription = summaryDescription,
+                colors = colors,
                 modifier =
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .semantics { contentDescription = summaryDescription },
-            ) {
-                val verticalPadding = 12.dp.toPx()
-                val horizontalPadding = 10.dp.toPx()
-                val chartHeight = (size.height - verticalPadding * 2f).coerceAtLeast(1f)
-                val chartWidth = (size.width - horizontalPadding * 2f).coerceAtLeast(1f)
-                val span = (axisMax - axisMin).coerceAtLeast(0.5)
+                        .fillMaxHeight(),
+            )
+        }
 
-                fun yFor(band: Double): Float {
-                    val clamped = band.coerceIn(axisMin, axisMax)
-                    val fraction = ((clamped - axisMin) / span).toFloat()
-                    return verticalPadding + chartHeight * (1f - fraction)
-                }
+        BandTrendDateLabels(
+            points = points,
+            zoneId = zoneId,
+            dateFormatter = dateFormatter,
+        )
+    }
+}
 
-                fun xFor(index: Int): Float =
-                    if (points.size == 1) {
-                        horizontalPadding + chartWidth / 2f
-                    } else {
-                        horizontalPadding + chartWidth * (index.toFloat() / (points.size - 1).toFloat())
-                    }
+private data class BandChartColors(
+    val grammar: Color,
+    val lexical: Color,
+    val grid: Color,
+    val dotOutline: Color,
+)
 
-                // Gridlines at top, mid, and bottom ticks.
-                listOf(axisMax, axisMid, axisMin).forEach { tick ->
-                    val y = yFor(tick)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
+@Composable
+private fun BandTrendEmptyState(modifier: Modifier = Modifier) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = 24.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Insights,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(28.dp),
+        )
+        Text(
+            text = "Complete a review to plot your band score trend.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
-                if (points.size == 1) {
-                    val centerX = xFor(0)
-                    drawLine(
-                        color = gridColor.copy(alpha = 0.6f),
-                        start = Offset(centerX, verticalPadding),
-                        end = Offset(centerX, size.height - verticalPadding),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                } else {
-                    val lineStroke =
-                        Stroke(
-                            width = 2.5.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        )
-                    val lexicalPath =
-                        Path().apply {
-                            points.forEachIndexed { index, point ->
-                                val x = xFor(index)
-                                val y = yFor(point.lexicalBand)
-                                if (index == 0) moveTo(x, y) else lineTo(x, y)
-                            }
-                        }
-                    val grammarPath =
-                        Path().apply {
-                            points.forEachIndexed { index, point ->
-                                val x = xFor(index)
-                                val y = yFor(point.grammarBand)
-                                if (index == 0) moveTo(x, y) else lineTo(x, y)
-                            }
-                        }
-                    drawPath(path = lexicalPath, color = lexicalColor, style = lineStroke)
-                    drawPath(path = grammarPath, color = grammarColor, style = lineStroke)
-                }
+@Composable
+private fun BandTrendYAxis(
+    axisMax: Double,
+    axisMid: Double,
+    axisMin: Double,
+) {
+    Column(
+        modifier =
+            Modifier
+                .width(34.dp)
+                .fillMaxHeight()
+                .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.End,
+    ) {
+        Text(
+            text = formatBand(axisMax),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = formatBand(axisMid),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = formatBand(axisMin),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
-                // Draw dots with Lexical slightly larger so overlapping scores stay distinguishable.
-                val lexicalRadius = 5.5.dp.toPx()
-                val grammarRadius = 4.dp.toPx()
-                points.forEachIndexed { index, point ->
-                    val x = xFor(index)
-                    val lexicalY = yFor(point.lexicalBand)
-                    val grammarY = yFor(point.grammarBand)
+@Composable
+private fun BandTrendCanvas(
+    points: List<BandTrendPoint>,
+    axisMin: Double,
+    axisMid: Double,
+    axisMax: Double,
+    summaryDescription: String,
+    colors: BandChartColors,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(
+        modifier = modifier.semantics { contentDescription = summaryDescription },
+    ) {
+        val verticalPadding = 12.dp.toPx()
+        val horizontalPadding = 10.dp.toPx()
+        val chartHeight = (size.height - verticalPadding * 2f).coerceAtLeast(1f)
+        val chartWidth = (size.width - horizontalPadding * 2f).coerceAtLeast(1f)
+        val span = (axisMax - axisMin).coerceAtLeast(0.5)
 
-                    drawCircle(
-                        color = dotOutlineColor,
-                        radius = lexicalRadius + 1.5.dp.toPx(),
-                        center = Offset(x, lexicalY),
-                    )
-                    drawCircle(color = lexicalColor, radius = lexicalRadius, center = Offset(x, lexicalY))
+        fun yFor(band: Double): Float {
+            val clamped = band.coerceIn(axisMin, axisMax)
+            val fraction = ((clamped - axisMin) / span).toFloat()
+            return verticalPadding + chartHeight * (1f - fraction)
+        }
 
-                    drawCircle(
-                        color = dotOutlineColor,
-                        radius = grammarRadius + 1.5.dp.toPx(),
-                        center = Offset(x, grammarY),
-                    )
-                    drawCircle(color = grammarColor, radius = grammarRadius, center = Offset(x, grammarY))
-                }
+        fun xFor(index: Int): Float =
+            if (points.size == 1) {
+                horizontalPadding + chartWidth / 2f
+            } else {
+                horizontalPadding + chartWidth * (index.toFloat() / (points.size - 1).toFloat())
             }
+
+        listOf(axisMax, axisMid, axisMin).forEach { tick ->
+            val y = yFor(tick)
+            drawLine(
+                color = colors.grid,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx(),
+            )
         }
 
         if (points.size == 1) {
+            val centerX = xFor(0)
+            drawLine(
+                color = colors.grid.copy(alpha = 0.6f),
+                start = Offset(centerX, verticalPadding),
+                end = Offset(centerX, size.height - verticalPadding),
+                strokeWidth = 1.dp.toPx(),
+            )
+        } else {
+            val lineStroke =
+                Stroke(
+                    width = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+            drawPath(
+                path = buildBandPath(points, ::xFor) { yFor(it.lexicalBand) },
+                color = colors.lexical,
+                style = lineStroke,
+            )
+            drawPath(
+                path = buildBandPath(points, ::xFor) { yFor(it.grammarBand) },
+                color = colors.grammar,
+                style = lineStroke,
+            )
+        }
+
+        // Draw dots with Lexical slightly larger so overlapping scores stay distinguishable.
+        val lexicalRadius = 5.5.dp.toPx()
+        val grammarRadius = 4.dp.toPx()
+        val outlineStroke = 1.5.dp.toPx()
+        points.forEachIndexed { index, point ->
+            val x = xFor(index)
+            val lexicalY = yFor(point.lexicalBand)
+            val grammarY = yFor(point.grammarBand)
+
+            drawCircle(color = colors.dotOutline, radius = lexicalRadius + outlineStroke, center = Offset(x, lexicalY))
+            drawCircle(color = colors.lexical, radius = lexicalRadius, center = Offset(x, lexicalY))
+            drawCircle(color = colors.dotOutline, radius = grammarRadius + outlineStroke, center = Offset(x, grammarY))
+            drawCircle(color = colors.grammar, radius = grammarRadius, center = Offset(x, grammarY))
+        }
+    }
+}
+
+private fun buildBandPath(
+    points: List<BandTrendPoint>,
+    xFor: (Int) -> Float,
+    yForPoint: (BandTrendPoint) -> Float,
+): Path =
+    Path().apply {
+        points.forEachIndexed { index, point ->
+            val x = xFor(index)
+            val y = yForPoint(point)
+            if (index == 0) moveTo(x, y) else lineTo(x, y)
+        }
+    }
+
+@Composable
+private fun BandTrendDateLabels(
+    points: List<BandTrendPoint>,
+    zoneId: ZoneId,
+    dateFormatter: DateTimeFormatter,
+) {
+    if (points.size == 1) {
+        Text(
+            text = formatDate(points.first().entryDateMillis, zoneId, dateFormatter),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 42.dp),
+        )
+    } else {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 42.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text(
                 text = formatDate(points.first().entryDateMillis, zoneId, dateFormatter),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 42.dp),
             )
-        } else {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 42.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatDate(points.first().entryDateMillis, zoneId, dateFormatter),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = formatDate(points.last().entryDateMillis, zoneId, dateFormatter),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = formatDate(points.last().entryDateMillis, zoneId, dateFormatter),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
