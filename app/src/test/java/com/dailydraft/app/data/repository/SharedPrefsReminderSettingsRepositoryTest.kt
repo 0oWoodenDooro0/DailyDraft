@@ -16,7 +16,6 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SharedPrefsReminderSettingsRepositoryTest {
-
     private lateinit var prefs: SharedPreferences
     private lateinit var repository: SharedPrefsReminderSettingsRepository
 
@@ -29,13 +28,14 @@ class SharedPrefsReminderSettingsRepositoryTest {
     }
 
     @Test
-    fun returnsDefaultsWhenUnconfigured() = runTest {
-        val settings = repository.getReminderSettings()
-        assertFalse(settings.enabled)
-        assertEquals(21, settings.hour)
-        assertEquals(0, settings.minute)
-        assertEquals(settings, repository.observeReminderSettings().first())
-    }
+    fun returnsDefaultsWhenUnconfigured() =
+        runTest {
+            val settings = repository.getReminderSettings()
+            assertFalse(settings.enabled)
+            assertEquals(21, settings.hour)
+            assertEquals(0, settings.minute)
+            assertEquals(settings, repository.observeReminderSettings().first())
+        }
 
     @Test
     fun usesDedicatedPrefsFileSeparateFromEncryptedApiKeyStore() {
@@ -44,28 +44,30 @@ class SharedPrefsReminderSettingsRepositoryTest {
     }
 
     @Test
-    fun persistsReminderSettingsAcrossInstancesAndEmitsUpdates() = runTest {
-        val updated = ReminderSettings(enabled = true, hour = 8, minute = 30)
-        repository.saveReminderSettings(updated)
+    fun persistsReminderSettingsAcrossInstancesAndEmitsUpdates() =
+        runTest {
+            val updated = ReminderSettings(enabled = true, hour = 8, minute = 30)
+            repository.saveReminderSettings(updated)
 
-        assertEquals(updated, repository.getReminderSettings())
-        assertEquals(updated, repository.observeReminderSettings().first())
+            assertEquals(updated, repository.getReminderSettings())
+            assertEquals(updated, repository.observeReminderSettings().first())
 
-        val reloaded = SharedPrefsReminderSettingsRepository(prefs).getReminderSettings()
-        assertEquals(updated, reloaded)
-    }
+            val reloaded = SharedPrefsReminderSettingsRepository(prefs).getReminderSettings()
+            assertEquals(updated, reloaded)
+        }
 
     @Test
     fun rejectsOutOfRangeHourAndMinuteWithoutOverwritingSavedSettings() {
         val initial = ReminderSettings(enabled = true, hour = 20, minute = 15)
         repository.saveReminderSettings(initial)
 
-        val invalidValues = listOf(
-            ReminderSettings(enabled = true, hour = -1, minute = 0),
-            ReminderSettings(enabled = true, hour = 24, minute = 0),
-            ReminderSettings(enabled = true, hour = 10, minute = -1),
-            ReminderSettings(enabled = true, hour = 10, minute = 60),
-        )
+        val invalidValues =
+            listOf(
+                ReminderSettings(enabled = true, hour = -1, minute = 0),
+                ReminderSettings(enabled = true, hour = 24, minute = 0),
+                ReminderSettings(enabled = true, hour = 10, minute = -1),
+                ReminderSettings(enabled = true, hour = 10, minute = 60),
+            )
 
         invalidValues.forEach { invalid ->
             assertThrows(IllegalArgumentException::class.java) {
@@ -78,7 +80,8 @@ class SharedPrefsReminderSettingsRepositoryTest {
 
     @Test
     fun fallsBackToDefaultsWhenPersistedPrefsAreCorrupted() {
-        prefs.edit()
+        prefs
+            .edit()
             .putBoolean(SharedPrefsReminderSettingsRepository.KEY_ENABLED, true)
             .putInt(SharedPrefsReminderSettingsRepository.KEY_HOUR, 42)
             .putInt(SharedPrefsReminderSettingsRepository.KEY_MINUTE, -5)
@@ -87,7 +90,9 @@ class SharedPrefsReminderSettingsRepositoryTest {
         val settings = SharedPrefsReminderSettingsRepository(prefs).getReminderSettings()
         assertEquals(ReminderSettings(enabled = true, hour = 21, minute = 0), settings)
 
-        prefs.edit().clear()
+        prefs
+            .edit()
+            .clear()
             .putString(SharedPrefsReminderSettingsRepository.KEY_ENABLED, "not-a-boolean")
             .putString(SharedPrefsReminderSettingsRepository.KEY_HOUR, "not-an-int")
             .putString(SharedPrefsReminderSettingsRepository.KEY_MINUTE, "not-an-int")

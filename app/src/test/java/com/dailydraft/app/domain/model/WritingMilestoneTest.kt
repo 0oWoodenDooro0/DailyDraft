@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WritingMilestoneTest {
-
     @Test
     fun zeroWordsStartsAtBeginningOfTaskOne() {
         val state = WritingMilestone.evaluate(0)

@@ -21,39 +21,41 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
-
-    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS `weekly_digests` (
-                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                    `window_start_millis` INTEGER NOT NULL,
-                    `window_end_millis` INTEGER NOT NULL,
-                    `source_entry_count` INTEGER NOT NULL,
-                    `source_correction_count` INTEGER NOT NULL,
-                    `is_ai_generated` INTEGER NOT NULL,
-                    `model_id` TEXT,
-                    `patterns_json` TEXT NOT NULL,
-                    `created_at` INTEGER NOT NULL
+    val MIGRATION_1_2: Migration =
+        object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `weekly_digests` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `window_start_millis` INTEGER NOT NULL,
+                        `window_end_millis` INTEGER NOT NULL,
+                        `source_entry_count` INTEGER NOT NULL,
+                        `source_correction_count` INTEGER NOT NULL,
+                        `is_ai_generated` INTEGER NOT NULL,
+                        `model_id` TEXT,
+                        `patterns_json` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
                 )
-                """.trimIndent(),
-            )
-            db.execSQL(
-                "CREATE INDEX IF NOT EXISTS `index_weekly_digests_created_at` ON `weekly_digests` (`created_at`)",
-            )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_weekly_digests_created_at` ON `weekly_digests` (`created_at`)",
+                )
+            }
         }
-    }
 
     @Provides
     @Singleton
-    fun provideDatabase(@ApplicationContext context: Context): DailyDraftDatabase =
-        Room.databaseBuilder(
-            context,
-            DailyDraftDatabase::class.java,
-            DailyDraftDatabase.DATABASE_NAME,
-        )
-            .addMigrations(MIGRATION_1_2)
+    fun provideDatabase(
+        @ApplicationContext context: Context,
+    ): DailyDraftDatabase =
+        Room
+            .databaseBuilder(
+                context,
+                DailyDraftDatabase::class.java,
+                DailyDraftDatabase.DATABASE_NAME,
+            ).addMigrations(MIGRATION_1_2)
             .build()
 
     @Provides
@@ -72,7 +74,6 @@ object DatabaseModule {
     @Singleton
     fun provideTransactionRunner(database: DailyDraftDatabase): TransactionRunner =
         object : TransactionRunner {
-            override suspend fun <T> runInTransaction(block: suspend () -> T): T =
-                database.withTransaction(block)
+            override suspend fun <T> runInTransaction(block: suspend () -> T): T = database.withTransaction(block)
         }
 }

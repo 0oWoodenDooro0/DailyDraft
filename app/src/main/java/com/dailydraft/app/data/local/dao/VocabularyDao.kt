@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface VocabularyDao {
-
     @Query("SELECT * FROM vocabulary_items ORDER BY created_at DESC, id DESC")
     fun observeAllItems(): Flow<List<VocabularyItemEntity>>
 
@@ -38,7 +37,10 @@ interface VocabularyDao {
     suspend fun insertItems(items: List<VocabularyItemEntity>)
 
     @Query("UPDATE vocabulary_items SET stage = :stage WHERE id = :id")
-    suspend fun updateStage(id: Long, stage: MasteryStage)
+    suspend fun updateStage(
+        id: Long,
+        stage: MasteryStage,
+    )
 
     @Query(
         """
@@ -49,7 +51,10 @@ interface VocabularyDao {
         WHERE id = :id
         """,
     )
-    suspend fun recordPracticeAndPromoteIfNew(id: Long, practicedAt: Long)
+    suspend fun recordPracticeAndPromoteIfNew(
+        id: Long,
+        practicedAt: Long,
+    )
 
     @Query("DELETE FROM vocabulary_items WHERE id = :id")
     suspend fun deleteItemById(id: Long)
@@ -72,13 +77,14 @@ interface VocabularyDao {
         entryId: Long,
         practicedAt: Long,
     ): Boolean {
-        val rowId = insertUsageIgnore(
-            VocabularyUsageEntity(
-                vocabItemId = vocabItemId,
-                entryId = entryId,
-                detectedAt = practicedAt,
-            ),
-        )
+        val rowId =
+            insertUsageIgnore(
+                VocabularyUsageEntity(
+                    vocabItemId = vocabItemId,
+                    entryId = entryId,
+                    detectedAt = practicedAt,
+                ),
+            )
         if (rowId == -1L) return false
         recordPracticeAndPromoteIfNew(id = vocabItemId, practicedAt = practicedAt)
         return true

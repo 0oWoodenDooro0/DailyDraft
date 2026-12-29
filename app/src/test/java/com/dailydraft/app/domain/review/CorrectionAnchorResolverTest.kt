@@ -6,12 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CorrectionAnchorResolverTest {
-
     private class RecordingDegradedLogger : DegradedEventLogger {
-        data class Entry(val tag: String, val message: String)
+        data class Entry(
+            val tag: String,
+            val message: String,
+        )
+
         val entries = mutableListOf<Entry>()
 
-        override fun warn(tag: String, message: String) {
+        override fun warn(
+            tag: String,
+            message: String,
+        ) {
             entries.add(Entry(tag = tag, message = message))
         }
     }
@@ -21,14 +27,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "Yesterday I go to the park."
-        val correction = GrammarCorrection(
-            startOffset = 12,
-            endOffset = 14,
-            originalExcerpt = "go",
-            correctedText = "went",
-            category = "verb tense",
-            explanation = "Use past tense for completed past events.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = 12,
+                endOffset = 14,
+                originalExcerpt = "go",
+                correctedText = "went",
+                category = "verb tense",
+                explanation = "Use past tense for completed past events.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -42,14 +49,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "I enjoy reading book every evening."
-        val correction = GrammarCorrection(
-            startOffset = 2,
-            endOffset = 6,
-            originalExcerpt = "book",
-            correctedText = "books",
-            category = "plural noun",
-            explanation = "Use plural noun for general reading.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = 2,
+                endOffset = 6,
+                originalExcerpt = "book",
+                correctedText = "books",
+                category = "plural noun",
+                explanation = "Use plural noun for general reading.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -62,14 +70,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "She walk slowly."
-        val correction = GrammarCorrection(
-            startOffset = -5,
-            endOffset = 999,
-            originalExcerpt = "walk",
-            correctedText = "walks",
-            category = "subject-verb agreement",
-            explanation = "Third-person singular takes -s.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = -5,
+                endOffset = 999,
+                originalExcerpt = "walk",
+                correctedText = "walks",
+                category = "subject-verb agreement",
+                explanation = "Third-person singular takes -s.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -82,14 +91,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "He depend on coffee."
-        val correction = GrammarCorrection(
-            startOffset = null,
-            endOffset = null,
-            originalExcerpt = "depend",
-            correctedText = "depends",
-            category = "subject-verb agreement",
-            explanation = "Add -s for third-person singular.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = null,
+                endOffset = null,
+                originalExcerpt = "depend",
+                correctedText = "depends",
+                category = "subject-verb agreement",
+                explanation = "Add -s for third-person singular.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -102,14 +112,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "I go home and then I go to sleep."
-        val correction = GrammarCorrection(
-            startOffset = null,
-            endOffset = null,
-            originalExcerpt = "go",
-            correctedText = "went",
-            category = "verb tense",
-            explanation = "Use past tense consistently.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = null,
+                endOffset = null,
+                originalExcerpt = "go",
+                correctedText = "went",
+                category = "verb tense",
+                explanation = "Use past tense consistently.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -128,14 +139,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "Today was sunny and warm."
-        val correction = GrammarCorrection(
-            startOffset = 0,
-            endOffset = 5,
-            originalExcerpt = "Yesterday",
-            correctedText = "Today",
-            category = "word choice",
-            explanation = "Match the time expression.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = 0,
+                endOffset = 5,
+                originalExcerpt = "Yesterday",
+                correctedText = "Today",
+                category = "word choice",
+                explanation = "Match the time expression.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -154,14 +166,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "A short diary sentence."
-        val correction = GrammarCorrection(
-            startOffset = 0,
-            endOffset = 0,
-            originalExcerpt = "   ",
-            correctedText = "A",
-            category = "article",
-            explanation = "Check article usage.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = 0,
+                endOffset = 0,
+                originalExcerpt = "   ",
+                correctedText = "A",
+                category = "article",
+                explanation = "Check article usage.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -180,22 +193,24 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "I went to a big city."
-        val first = GrammarCorrection(
-            startOffset = 10,
-            endOffset = 20,
-            originalExcerpt = "a big city",
-            correctedText = "a bustling metropolis",
-            category = "vocabulary",
-            explanation = "More precise description.",
-        )
-        val second = GrammarCorrection(
-            startOffset = 12,
-            endOffset = 15,
-            originalExcerpt = "big",
-            correctedText = "large",
-            category = "word choice",
-            explanation = "Avoid overusing simple adjectives.",
-        )
+        val first =
+            GrammarCorrection(
+                startOffset = 10,
+                endOffset = 20,
+                originalExcerpt = "a big city",
+                correctedText = "a bustling metropolis",
+                category = "vocabulary",
+                explanation = "More precise description.",
+            )
+        val second =
+            GrammarCorrection(
+                startOffset = 12,
+                endOffset = 15,
+                originalExcerpt = "big",
+                correctedText = "large",
+                category = "word choice",
+                explanation = "Avoid overusing simple adjectives.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(first, second))
 
@@ -217,14 +232,15 @@ class CorrectionAnchorResolverTest {
         val logger = RecordingDegradedLogger()
         val resolver = CorrectionAnchorResolver(logger)
         val snapshot = "aaa"
-        val correction = GrammarCorrection(
-            startOffset = null,
-            endOffset = null,
-            originalExcerpt = "aa",
-            correctedText = "a",
-            category = "spelling",
-            explanation = "Remove repeated character.",
-        )
+        val correction =
+            GrammarCorrection(
+                startOffset = null,
+                endOffset = null,
+                originalExcerpt = "aa",
+                correctedText = "a",
+                category = "spelling",
+                explanation = "Remove repeated character.",
+            )
 
         val resolved = resolver.resolveAll(snapshot, listOf(correction))
 
@@ -232,6 +248,11 @@ class CorrectionAnchorResolverTest {
             AnchorResolution.ListOnlyFallback(DegradedAnchorCause.AMBIGUOUS_MATCH),
             resolved[0].resolution,
         )
-        assertTrue(logger.entries.single().message.contains("AMBIGUOUS_MATCH"))
+        assertTrue(
+            logger.entries
+                .single()
+                .message
+                .contains("AMBIGUOUS_MATCH"),
+        )
     }
 }

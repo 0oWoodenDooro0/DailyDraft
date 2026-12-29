@@ -13,10 +13,14 @@ data class ReminderSettings(
         const val DEFAULT_HOUR: Int = 21
         const val DEFAULT_MINUTE: Int = 0
 
-        fun isValidTime(hour: Int, minute: Int): Boolean =
-            hour in 0..23 && minute in 0..59
+        fun isValidTime(
+            hour: Int,
+            minute: Int,
+        ): Boolean = hour in 0..23 && minute in 0..59
 
-        fun formatTime(hour: Int, minute: Int): String =
-            String.format(Locale.US, "%02d:%02d", hour, minute)
+        fun formatTime(
+            hour: Int,
+            minute: Int,
+        ): String = String.format(Locale.US, "%02d:%02d", hour, minute)
     }
 }

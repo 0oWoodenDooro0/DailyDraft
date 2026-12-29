@@ -3,7 +3,10 @@ package com.dailydraft.app.ui.vocab
 import com.dailydraft.app.domain.model.MasteryStage
 import com.dailydraft.app.domain.model.VocabularyItem
 
-enum class VocabFilter(val label: String, val stage: MasteryStage?) {
+enum class VocabFilter(
+    val label: String,
+    val stage: MasteryStage?,
+) {
     ALL("All", null),
     NEW("New", MasteryStage.NEW),
     PRACTICING("Practicing", MasteryStage.PRACTICING),
@@ -16,9 +19,10 @@ data class VocabUiState(
     val isLoading: Boolean = true,
 ) {
     val filteredItems: List<VocabularyItem>
-        get() = selectedFilter.stage?.let { stage ->
-            allItems.filter { it.stage == stage }
-        } ?: allItems
+        get() =
+            selectedFilter.stage?.let { stage ->
+                allItems.filter { it.stage == stage }
+            } ?: allItems
 
     fun countFor(filter: VocabFilter): Int =
         filter.stage?.let { stage ->

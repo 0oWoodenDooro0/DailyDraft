@@ -16,53 +16,66 @@ object DigestResponseParser {
     const val MAX_EXAMPLES_PER_PATTERN = 3
     const val MAX_PRACTICE_SENTENCES_PER_PATTERN = 2
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = false
-    }
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = false
+        }
 
-    fun parse(rawResponseBody: String, modelId: String): DigestAiResult {
+    fun parse(
+        rawResponseBody: String,
+        modelId: String,
+    ): DigestAiResult {
         if (rawResponseBody.isBlank()) {
             return failure("Empty response body.")
         }
 
-        val root = parseObject(rawResponseBody)
-            ?: return failure("Response body is not valid JSON.")
+        val root =
+            parseObject(rawResponseBody)
+                ?: return failure("Response body is not valid JSON.")
 
         val candidates = root["candidates"] as? JsonArray
         if (candidates.isNullOrEmpty()) {
-            val blockReason = (root["promptFeedback"] as? JsonObject)
-                ?.get("blockReason")
-                ?.stringOrNull()
-            val reason = if (!blockReason.isNullOrBlank()) {
-                "Response was blocked ($blockReason)."
-            } else {
-                "Response contained no candidates."
-            }
+            val blockReason =
+                (root["promptFeedback"] as? JsonObject)
+                    ?.get("blockReason")
+                    ?.stringOrNull()
+            val reason =
+                if (!blockReason.isNullOrBlank()) {
+                    "Response was blocked ($blockReason)."
+                } else {
+                    "Response contained no candidates."
+                }
             return failure(reason)
         }
 
-        val candidate = candidates.firstOrNull() as? JsonObject
-            ?: return failure("Candidate entry is malformed.")
+        val candidate =
+            candidates.firstOrNull() as? JsonObject
+                ?: return failure("Candidate entry is malformed.")
 
-        val parts = (candidate["content"] as? JsonObject)
-            ?.get("parts") as? JsonArray
-            ?: return failure("Candidate content contained no parts.")
+        val parts =
+            (candidate["content"] as? JsonObject)
+                ?.get("parts") as? JsonArray
+                ?: return failure("Candidate content contained no parts.")
 
-        val responseText = ReviewResponseParser.extractResponseText(parts)
-            ?: return failure("Candidate content contained no structured JSON text.")
+        val responseText =
+            ReviewResponseParser.extractResponseText(parts)
+                ?: return failure("Candidate content contained no structured JSON text.")
 
-        val payloadObject = parseObject(responseText)
-            ?: return failure("Structured digest JSON is malformed or truncated.")
+        val payloadObject =
+            parseObject(responseText)
+                ?: return failure("Structured digest JSON is malformed or truncated.")
 
-        val patternsArray = payloadObject["patterns"] as? JsonArray
-            ?: return failure("Missing required 'patterns' array.")
+        val patternsArray =
+            payloadObject["patterns"] as? JsonArray
+                ?: return failure("Missing required 'patterns' array.")
         if (patternsArray.isEmpty()) {
             return failure("Digest response contained no mistake patterns.")
         }
 
-        val patterns = parsePatterns(patternsArray)
-            ?: return failure("One or more items in 'patterns' are invalid.")
+        val patterns =
+            parsePatterns(patternsArray)
+                ?: return failure("One or more items in 'patterns' are invalid.")
 
         return DigestAiResult.Success(
             DigestAiPayload(
@@ -101,9 +114,10 @@ object DigestResponseParser {
     private fun parseExamples(element: JsonElement?): List<String>? {
         if (element == null || element is JsonNull) return emptyList()
         val array = element as? JsonArray ?: return null
-        return array.mapNotNull { item ->
-            item.stringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-        }.take(MAX_EXAMPLES_PER_PATTERN)
+        return array
+            .mapNotNull { item ->
+                item.stringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            }.take(MAX_EXAMPLES_PER_PATTERN)
     }
 
     private fun parsePracticeSentences(element: JsonElement?): List<PracticeSentence>? {

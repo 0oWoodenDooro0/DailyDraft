@@ -40,38 +40,41 @@ internal fun HighlightedSnapshotCard(
     val selectedBg = MaterialTheme.colorScheme.primaryContainer
     val selectedText = MaterialTheme.colorScheme.onPrimaryContainer
 
-    val annotatedText = remember(
-        snapshot,
-        resolvedCorrections,
-        selectedCorrectionIndex,
-        highlightBg,
-        highlightText,
-        selectedBg,
-        selectedText,
-        onSelectCorrection,
-    ) {
-        buildHighlightedSnapshot(
-            snapshot = snapshot,
-            resolvedCorrections = resolvedCorrections,
-            selectedCorrectionIndex = selectedCorrectionIndex,
-            highlightBg = highlightBg,
-            highlightText = highlightText,
-            selectedBg = selectedBg,
-            selectedText = selectedText,
-            onSelectCorrection = onSelectCorrection,
-        )
-    }
+    val annotatedText =
+        remember(
+            snapshot,
+            resolvedCorrections,
+            selectedCorrectionIndex,
+            highlightBg,
+            highlightText,
+            selectedBg,
+            selectedText,
+            onSelectCorrection,
+        ) {
+            buildHighlightedSnapshot(
+                snapshot = snapshot,
+                resolvedCorrections = resolvedCorrections,
+                selectedCorrectionIndex = selectedCorrectionIndex,
+                highlightBg = highlightBg,
+                highlightText = highlightText,
+                selectedBg = selectedBg,
+                selectedText = selectedText,
+                onSelectCorrection = onSelectCorrection,
+            )
+        }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
@@ -97,44 +100,47 @@ internal fun buildHighlightedSnapshot(
     selectedBg: Color,
     selectedText: Color,
     onSelectCorrection: (Int?) -> Unit,
-): AnnotatedString = buildAnnotatedString {
-    val anchored = resolvedCorrections
-        .mapNotNull { item ->
-            val range = item.resolution as? AnchorResolution.Anchored ?: return@mapNotNull null
-            item.index to range
-        }
-        .sortedBy { it.second.startInclusive }
+): AnnotatedString =
+    buildAnnotatedString {
+        val anchored =
+            resolvedCorrections
+                .mapNotNull { item ->
+                    val range = item.resolution as? AnchorResolution.Anchored ?: return@mapNotNull null
+                    item.index to range
+                }.sortedBy { it.second.startInclusive }
 
-    var cursor = 0
-    for ((correctionIndex, range) in anchored) {
-        if (range.startInclusive < cursor ||
-            range.endExclusive > snapshot.length ||
-            range.startInclusive >= range.endExclusive
-        ) {
-            continue
+        var cursor = 0
+        for ((correctionIndex, range) in anchored) {
+            if (range.startInclusive < cursor ||
+                range.endExclusive > snapshot.length ||
+                range.startInclusive >= range.endExclusive
+            ) {
+                continue
+            }
+            append(snapshot.substring(cursor, range.startInclusive))
+            val isSelected = correctionIndex == selectedCorrectionIndex
+            val style =
+                SpanStyle(
+                    background = if (isSelected) selectedBg else highlightBg,
+                    color = if (isSelected) selectedText else highlightText,
+                    textDecoration = TextDecoration.Underline,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            val link =
+                LinkAnnotation.Clickable(
+                    tag = "correction_$correctionIndex",
+                    styles = TextLinkStyles(style = style),
+                    linkInteractionListener = { onSelectCorrection(correctionIndex) },
+                )
+            pushLink(link)
+            append(snapshot.substring(range.startInclusive, range.endExclusive))
+            pop()
+            cursor = range.endExclusive
         }
-        append(snapshot.substring(cursor, range.startInclusive))
-        val isSelected = correctionIndex == selectedCorrectionIndex
-        val style = SpanStyle(
-            background = if (isSelected) selectedBg else highlightBg,
-            color = if (isSelected) selectedText else highlightText,
-            textDecoration = TextDecoration.Underline,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        val link = LinkAnnotation.Clickable(
-            tag = "correction_$correctionIndex",
-            styles = TextLinkStyles(style = style),
-            linkInteractionListener = { onSelectCorrection(correctionIndex) },
-        )
-        pushLink(link)
-        append(snapshot.substring(range.startInclusive, range.endExclusive))
-        pop()
-        cursor = range.endExclusive
+        if (cursor < snapshot.length) {
+            append(snapshot.substring(cursor))
+        }
     }
-    if (cursor < snapshot.length) {
-        append(snapshot.substring(cursor))
-    }
-}
 
 @Composable
 internal fun GrammarCorrectionCard(
@@ -144,28 +150,32 @@ internal fun GrammarCorrectionCard(
 ) {
     val correction = resolved.correction
     val isListOnly = resolved.resolution is AnchorResolution.ListOnlyFallback
-    val border = if (selected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        null
-    }
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
+    val border =
+        if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        }
+    val containerColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = border,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -202,13 +212,15 @@ internal fun GrammarCorrectionCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = correction.originalExcerpt.ifBlank { "(missing excerpt)" },
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        textDecoration = if (correction.originalExcerpt.isNotBlank()) {
-                            TextDecoration.LineThrough
-                        } else {
-                            TextDecoration.None
-                        },
-                    ),
+                    style =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            textDecoration =
+                                if (correction.originalExcerpt.isNotBlank()) {
+                                    TextDecoration.LineThrough
+                                } else {
+                                    TextDecoration.None
+                                },
+                        ),
                     color = MaterialTheme.colorScheme.error,
                 )
                 Text(

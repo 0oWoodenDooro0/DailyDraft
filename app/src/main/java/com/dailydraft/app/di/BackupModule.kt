@@ -13,7 +13,6 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class BackupModule {
-
     @Binds
     @Singleton
     abstract fun bindLocalBackupStore(impl: RoomLocalBackupStore): LocalBackupStore

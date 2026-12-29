@@ -19,14 +19,15 @@ object DailyPromptSelector {
         if (eligible.isEmpty()) return emptyList()
 
         val epochDay = date.toEpochDay()
-        val ordered = eligible.sortedWith(
-            compareBy<VocabularyItem>(
-                { it.practiceCount },
-                { it.lastPracticedAt ?: Long.MIN_VALUE },
-                { dailyStableHash(epochDay, it.id) },
-                { it.id },
-            ),
-        )
+        val ordered =
+            eligible.sortedWith(
+                compareBy<VocabularyItem>(
+                    { it.practiceCount },
+                    { it.lastPracticedAt ?: Long.MIN_VALUE },
+                    { dailyStableHash(epochDay, it.id) },
+                    { it.id },
+                ),
+            )
 
         if (ordered.size <= limit) return ordered
 
@@ -37,7 +38,10 @@ object DailyPromptSelector {
         }
     }
 
-    private fun dailyStableHash(epochDay: Long, itemId: Long): Long {
+    private fun dailyStableHash(
+        epochDay: Long,
+        itemId: Long,
+    ): Long {
         var z = epochDay * -0x61c8864680b583ebL + itemId * -0x4498517a7b3558c5L
         z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
         z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L

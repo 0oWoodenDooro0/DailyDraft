@@ -72,9 +72,10 @@ fun BandTrendChart(
 ) {
     if (points.isEmpty()) {
         Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(vertical = 24.dp, horizontal = 12.dp),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp, horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -103,11 +104,12 @@ fun BandTrendChart(
     val axisMid = (axisMin + axisMax) / 2.0
     val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()) }
 
-    val summaryDescription = remember(points) {
-        val latest = points.last()
-        "Band score trend across ${points.size} reviewed ${if (points.size == 1) "entry" else "entries"}. " +
-            "Latest grammar ${formatBand(latest.grammarBand)}, lexical ${formatBand(latest.lexicalBand)}."
-    }
+    val summaryDescription =
+        remember(points) {
+            val latest = points.last()
+            "Band score trend across ${points.size} reviewed ${if (points.size == 1) "entry" else "entries"}. " +
+                "Latest grammar ${formatBand(latest.grammarBand)}, lexical ${formatBand(latest.lexicalBand)}."
+        }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -122,16 +124,18 @@ fun BandTrendChart(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(168.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(168.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier
-                    .width(34.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 8.dp),
+                modifier =
+                    Modifier
+                        .width(34.dp)
+                        .fillMaxHeight()
+                        .padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End,
             ) {
@@ -155,10 +159,11 @@ fun BandTrendChart(
             Spacer(modifier = Modifier.width(8.dp))
 
             Canvas(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .semantics { contentDescription = summaryDescription },
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics { contentDescription = summaryDescription },
             ) {
                 val verticalPadding = 12.dp.toPx()
                 val horizontalPadding = 10.dp.toPx()
@@ -172,11 +177,12 @@ fun BandTrendChart(
                     return verticalPadding + chartHeight * (1f - fraction)
                 }
 
-                fun xFor(index: Int): Float = if (points.size == 1) {
-                    horizontalPadding + chartWidth / 2f
-                } else {
-                    horizontalPadding + chartWidth * (index.toFloat() / (points.size - 1).toFloat())
-                }
+                fun xFor(index: Int): Float =
+                    if (points.size == 1) {
+                        horizontalPadding + chartWidth / 2f
+                    } else {
+                        horizontalPadding + chartWidth * (index.toFloat() / (points.size - 1).toFloat())
+                    }
 
                 // Gridlines at top, mid, and bottom ticks.
                 listOf(axisMax, axisMid, axisMin).forEach { tick ->
@@ -198,25 +204,28 @@ fun BandTrendChart(
                         strokeWidth = 1.dp.toPx(),
                     )
                 } else {
-                    val lineStroke = Stroke(
-                        width = 2.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    )
-                    val lexicalPath = Path().apply {
-                        points.forEachIndexed { index, point ->
-                            val x = xFor(index)
-                            val y = yFor(point.lexicalBand)
-                            if (index == 0) moveTo(x, y) else lineTo(x, y)
+                    val lineStroke =
+                        Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        )
+                    val lexicalPath =
+                        Path().apply {
+                            points.forEachIndexed { index, point ->
+                                val x = xFor(index)
+                                val y = yFor(point.lexicalBand)
+                                if (index == 0) moveTo(x, y) else lineTo(x, y)
+                            }
                         }
-                    }
-                    val grammarPath = Path().apply {
-                        points.forEachIndexed { index, point ->
-                            val x = xFor(index)
-                            val y = yFor(point.grammarBand)
-                            if (index == 0) moveTo(x, y) else lineTo(x, y)
+                    val grammarPath =
+                        Path().apply {
+                            points.forEachIndexed { index, point ->
+                                val x = xFor(index)
+                                val y = yFor(point.grammarBand)
+                                if (index == 0) moveTo(x, y) else lineTo(x, y)
+                            }
                         }
-                    }
                     drawPath(path = lexicalPath, color = lexicalColor, style = lineStroke)
                     drawPath(path = grammarPath, color = grammarColor, style = lineStroke)
                 }
@@ -229,10 +238,18 @@ fun BandTrendChart(
                     val lexicalY = yFor(point.lexicalBand)
                     val grammarY = yFor(point.grammarBand)
 
-                    drawCircle(color = dotOutlineColor, radius = lexicalRadius + 1.5.dp.toPx(), center = Offset(x, lexicalY))
+                    drawCircle(
+                        color = dotOutlineColor,
+                        radius = lexicalRadius + 1.5.dp.toPx(),
+                        center = Offset(x, lexicalY),
+                    )
                     drawCircle(color = lexicalColor, radius = lexicalRadius, center = Offset(x, lexicalY))
 
-                    drawCircle(color = dotOutlineColor, radius = grammarRadius + 1.5.dp.toPx(), center = Offset(x, grammarY))
+                    drawCircle(
+                        color = dotOutlineColor,
+                        radius = grammarRadius + 1.5.dp.toPx(),
+                        center = Offset(x, grammarY),
+                    )
                     drawCircle(color = grammarColor, radius = grammarRadius, center = Offset(x, grammarY))
                 }
             }
@@ -244,15 +261,17 @@ fun BandTrendChart(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 42.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 42.dp),
             )
         } else {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 42.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 42.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
@@ -280,9 +299,10 @@ private fun LegendItem(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(color = color, shape = CircleShape),
+            modifier =
+                Modifier
+                    .size(10.dp)
+                    .background(color = color, shape = CircleShape),
         )
         Text(
             text = label,
@@ -298,5 +318,4 @@ private fun formatDate(
     formatter: DateTimeFormatter,
 ): String = Instant.ofEpochMilli(epochMillis).atZone(zoneId).format(formatter)
 
-internal fun formatBand(band: Double?): String =
-    if (band == null) "—" else String.format(Locale.US, "%.1f", band)
+internal fun formatBand(band: Double?): String = if (band == null) "—" else String.format(Locale.US, "%.1f", band)

@@ -83,11 +83,12 @@ fun EditorRoute(
     }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                viewModel.flushPendingSave()
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    viewModel.flushPendingSave()
+                }
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -120,13 +121,14 @@ fun EditorRoute(
                 }
             }
         },
-        dailyVocabularyPrompt = dailyVocabularyPrompt ?: {
-            DailyVocabularyPromptBar(
-                items = uiState.dailyPromptItems,
-                canSwap = uiState.canSwapDailyPrompt,
-                onSwap = viewModel::swapDailyPrompt,
-            )
-        },
+        dailyVocabularyPrompt =
+            dailyVocabularyPrompt ?: {
+                DailyVocabularyPromptBar(
+                    items = uiState.dailyPromptItems,
+                    canSwap = uiState.canSwapDailyPrompt,
+                    onSwap = viewModel::swapDailyPrompt,
+                )
+            },
         modifier = modifier,
     )
 }
@@ -142,13 +144,16 @@ fun EditorScreen(
     onViewReviews: () -> Unit = {},
     dailyVocabularyPrompt: @Composable () -> Unit = {},
 ) {
-    val dateFormatter = remember {
-        DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())
-            .withZone(ZoneId.systemDefault())
-    }
-    val dateLabel = remember(uiState.createdAtMillis) {
-        dateFormatter.format(Instant.ofEpochMilli(uiState.createdAtMillis))
-    }
+    val dateFormatter =
+        remember {
+            DateTimeFormatter
+                .ofPattern("EEEE, MMM d", Locale.getDefault())
+                .withZone(ZoneId.systemDefault())
+        }
+    val dateLabel =
+        remember(uiState.createdAtMillis) {
+            dateFormatter.format(Instant.ofEpochMilli(uiState.createdAtMillis))
+        }
     val canRequestReview = uiState.body.isNotBlank()
     var showDepthDialog by remember { mutableStateOf(false) }
 
@@ -156,9 +161,10 @@ fun EditorScreen(
 
     if (showDepthDialog) {
         ReviewDepthPickerDialog(
-            hasExistingReviews = uiState.reviewStatus == ReviewStatus.REVIEWED ||
-                uiState.reviewStatus == ReviewStatus.PENDING_REVIEW ||
-                uiState.reviewStatus == ReviewStatus.REVIEW_FAILED,
+            hasExistingReviews =
+                uiState.reviewStatus == ReviewStatus.REVIEWED ||
+                    uiState.reviewStatus == ReviewStatus.PENDING_REVIEW ||
+                    uiState.reviewStatus == ReviewStatus.REVIEW_FAILED,
             onDismiss = { showDepthDialog = false },
             onSelectDepth = { depth ->
                 showDepthDialog = false
@@ -181,11 +187,12 @@ fun EditorScreen(
                             text = dateLabel,
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        val subtitle = when (uiState.saveState) {
-                            SaveState.SAVING -> "Saving…"
-                            SaveState.SAVED -> "Saved"
-                            SaveState.IDLE -> if (uiState.hasUnsavedChanges) "Editing" else "Draft"
-                        }
+                        val subtitle =
+                            when (uiState.saveState) {
+                                SaveState.SAVING -> "Saving…"
+                                SaveState.SAVED -> "Saved"
+                                SaveState.IDLE -> if (uiState.hasUnsavedChanges) "Editing" else "Draft"
+                            }
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
@@ -217,26 +224,29 @@ fun EditorScreen(
         bottomBar = {
             MilestoneFooterBar(
                 milestone = uiState.milestone,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding(),
             )
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState()),
         ) {
             dailyVocabularyPrompt()
 
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = true)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = true)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 if (uiState.body.isEmpty() && !uiState.isLoading) {
                     Text(
@@ -249,9 +259,10 @@ fun EditorScreen(
                     value = uiState.body,
                     onValueChange = onBodyChanged,
                     modifier = Modifier.fillMaxSize(),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onBackground,
-                    ),
+                    textStyle =
+                        MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onBackground,
+                        ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 )
             }
@@ -272,17 +283,19 @@ fun DailyVocabularyPromptBar(
     val selectedItem = items.firstOrNull { it.id == selectedItemId }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.medium,
         tonalElevation = 1.dp,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -298,10 +311,11 @@ fun DailyVocabularyPromptBar(
                 if (canSwap) {
                     TextButton(
                         onClick = onSwap,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 8.dp,
-                            vertical = 0.dp,
-                        ),
+                        contentPadding =
+                            androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 0.dp,
+                            ),
                         modifier = Modifier.height(28.dp),
                     ) {
                         Icon(
@@ -366,9 +380,10 @@ private fun MilestoneFooterBar(
     Column(modifier = modifier) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -398,9 +413,10 @@ private fun MilestoneFooterBar(
             }
             LinearProgressIndicator(
                 progress = { milestone.task2Progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
@@ -413,11 +429,12 @@ private fun MilestoneChipLabel(
     label: String,
     reached: Boolean,
 ) {
-    val color = if (reached) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-    }
+    val color =
+        if (reached) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        }
     Text(
         text = if (reached) "✓ $label" else label,
         style = MaterialTheme.typography.labelSmall,
@@ -438,7 +455,9 @@ private fun ReviewDepthPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "An immutable snapshot of your current text will be reviewed. You can keep editing afterward.",
+                    text =
+                        "An immutable snapshot of your current text will be reviewed. " +
+                            "You can keep editing afterward.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

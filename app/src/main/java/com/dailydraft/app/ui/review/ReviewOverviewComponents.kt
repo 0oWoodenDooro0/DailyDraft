@@ -42,13 +42,16 @@ internal fun ReviewSnapshotSelector(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (reviews.size > 1) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 reviews.forEach { review ->
-                    val label = "${review.depth.label()} · ${dateFormatter.format(Instant.ofEpochMilli(review.createdAt))}"
+                    val label = "${review.depth.label()} · ${dateFormatter.format(
+                        Instant.ofEpochMilli(review.createdAt),
+                    )}"
                     FilterChip(
                         selected = review.id == selectedReviewId,
                         onClick = { onSelectReview(review.id) },
@@ -59,7 +62,9 @@ internal fun ReviewSnapshotSelector(
         } else {
             val single = reviews.single()
             Text(
-                text = "${single.depth.label()} Review · ${dateFormatter.format(Instant.ofEpochMilli(single.createdAt))}",
+                text = "${single.depth.label()} Review · ${dateFormatter.format(
+                    Instant.ofEpochMilli(single.createdAt),
+                )}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -96,24 +101,27 @@ internal fun ReviewSnapshotSelector(
 internal fun BandScoresSection(review: Review) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BandScoreCard(
                 label = "Grammatical Range & Accuracy",
                 band = review.grammarBand,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
             )
             BandScoreCard(
                 label = "Lexical Resource",
                 band = review.lexicalBand,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
             )
         }
         Text(
@@ -133,14 +141,16 @@ private fun BandScoreCard(
 ) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -162,14 +172,16 @@ private fun BandScoreCard(
 internal fun DailyFocusCard(dailyFocus: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(

@@ -15,34 +15,44 @@ object LocalDigestFallbackBuilder {
         sourceEntryCount: Int,
         createdAt: Long,
     ): WeeklyMistakeDigest {
-        val grouped = corrections.groupBy { correction ->
-            correction.category.trim().ifEmpty { DEFAULT_CATEGORY }.lowercase(Locale.ROOT)
-        }
-
-        val patterns = grouped.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<String, List<GrammarCorrection>>> { it.value.size }
-                    .thenBy { it.key },
-            )
-            .take(MAX_PATTERNS)
-            .map { (_, items) ->
-                val displayCategory = items.first().category.trim().ifEmpty { DEFAULT_CATEGORY }
-                val count = items.size
-                val timeWord = if (count == 1) "time" else "times"
-                val examples = items
-                    .map { c -> "\"${c.originalExcerpt.trim()}\" → \"${c.correctedText.trim()}\"" }
-                    .distinct()
-                    .take(MAX_EXAMPLES_PER_PATTERN)
-
-                MistakePattern(
-                    title = displayCategory,
-                    category = displayCategory,
-                    occurrenceCount = count,
-                    summary = "Appeared $count $timeWord in the past 7 days (offline frequency summary).",
-                    examples = examples,
-                    practiceSentences = emptyList(),
-                )
+        val grouped =
+            corrections.groupBy { correction ->
+                correction.category
+                    .trim()
+                    .ifEmpty { DEFAULT_CATEGORY }
+                    .lowercase(Locale.ROOT)
             }
+
+        val patterns =
+            grouped.entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, List<GrammarCorrection>>> { it.value.size }
+                        .thenBy { it.key },
+                ).take(MAX_PATTERNS)
+                .map { (_, items) ->
+                    val displayCategory =
+                        items
+                            .first()
+                            .category
+                            .trim()
+                            .ifEmpty { DEFAULT_CATEGORY }
+                    val count = items.size
+                    val timeWord = if (count == 1) "time" else "times"
+                    val examples =
+                        items
+                            .map { c -> "\"${c.originalExcerpt.trim()}\" → \"${c.correctedText.trim()}\"" }
+                            .distinct()
+                            .take(MAX_EXAMPLES_PER_PATTERN)
+
+                    MistakePattern(
+                        title = displayCategory,
+                        category = displayCategory,
+                        occurrenceCount = count,
+                        summary = "Appeared $count $timeWord in the past 7 days (offline frequency summary).",
+                        examples = examples,
+                        practiceSentences = emptyList(),
+                    )
+                }
 
         return WeeklyMistakeDigest(
             id = 0L,

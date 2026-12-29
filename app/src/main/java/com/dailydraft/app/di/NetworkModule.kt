@@ -16,21 +16,21 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
-
-    @Provides
-    @Singleton
-    fun provideGeminiRestTransport(
-        okHttpClient: OkHttpClient,
-    ): GeminiRestTransport = GeminiRestTransport(okHttpClient = okHttpClient)
+    fun provideGeminiRestTransport(okHttpClient: OkHttpClient): GeminiRestTransport =
+        GeminiRestTransport(okHttpClient = okHttpClient)
 
     @Provides
     @Singleton
@@ -38,9 +38,10 @@ object NetworkModule {
         transport: GeminiRestTransport,
         apiKeyStore: ApiKeyStore,
         modelSettingsRepository: ModelSettingsRepository,
-    ): ReviewAiClient = GeminiReviewClient(
-        transport = transport,
-        apiKeyStore = apiKeyStore,
-        modelSettingsRepository = modelSettingsRepository,
-    )
+    ): ReviewAiClient =
+        GeminiReviewClient(
+            transport = transport,
+            apiKeyStore = apiKeyStore,
+            modelSettingsRepository = modelSettingsRepository,
+        )
 }

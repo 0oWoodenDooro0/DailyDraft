@@ -3,9 +3,17 @@ package com.dailydraft.app.domain.review
 import com.dailydraft.app.domain.model.VocabularyUpgrade
 
 sealed interface VocabularySaveResult {
-    data class Saved(val itemId: Long) : VocabularySaveResult
-    data class AlreadySaved(val itemId: Long) : VocabularySaveResult
-    data class Failed(val reason: String) : VocabularySaveResult
+    data class Saved(
+        val itemId: Long,
+    ) : VocabularySaveResult
+
+    data class AlreadySaved(
+        val itemId: Long,
+    ) : VocabularySaveResult
+
+    data class Failed(
+        val reason: String,
+    ) : VocabularySaveResult
 }
 
 /**

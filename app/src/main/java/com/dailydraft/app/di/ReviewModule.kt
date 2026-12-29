@@ -21,26 +21,19 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class ReviewModule {
-
     @Binds
     @Singleton
     abstract fun bindDegradedEventLogger(impl: AndroidDegradedEventLogger): DegradedEventLogger
 
     @Binds
     @Singleton
-    abstract fun bindPendingReviewScheduler(
-        impl: WorkManagerPendingReviewScheduler,
-    ): PendingReviewScheduler
+    abstract fun bindPendingReviewScheduler(impl: WorkManagerPendingReviewScheduler): PendingReviewScheduler
 
     @Binds
     @Singleton
-    abstract fun bindReviewSubmittedHook(
-        impl: VocabularyUsageReviewHook,
-    ): ReviewSubmittedHook
+    abstract fun bindReviewSubmittedHook(impl: VocabularyUsageReviewHook): ReviewSubmittedHook
 
     @Binds
     @Singleton
-    abstract fun bindVocabularyUpgradeSaver(
-        impl: RoomVocabularyUpgradeSaver,
-    ): VocabularyUpgradeSaver
+    abstract fun bindVocabularyUpgradeSaver(impl: RoomVocabularyUpgradeSaver): VocabularyUpgradeSaver
 }

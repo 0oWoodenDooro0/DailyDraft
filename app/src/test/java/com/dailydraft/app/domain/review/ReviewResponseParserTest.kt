@@ -14,12 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewResponseParserTest {
-
     private val modelId = "gemini-3.5-flash-lite"
 
     @Test
     fun parsesValidStructuredGeminiResponse() {
-        val innerJson = """
+        val innerJson =
+            """
             {
               "grammarBand": 6.5,
               "lexicalBand": 7.0,
@@ -43,7 +43,7 @@ class ReviewResponseParserTest {
               "naturalRewrite": "I went to the park yesterday to unwind after a hectic day.",
               "dailyFocus": "Watch past simple verb endings when describing yesterday's events."
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val result = ReviewResponseParser.parse(wrapInGeminiEnvelope(innerJson), modelId)
 
@@ -68,23 +68,39 @@ class ReviewResponseParserTest {
     @Test
     fun ignoresGeminiThoughtPartsAndParsesFinalTextPart() {
         val innerJson = validInnerJson()
-        val envelope = buildJsonObject {
-            put("candidates", buildJsonArray {
-                add(buildJsonObject {
-                    put("content", buildJsonObject {
-                        put("parts", buildJsonArray {
-                            add(buildJsonObject {
-                                put("thought", true)
-                                put("text", "Thinking about grammar band...")
-                            })
-                            add(buildJsonObject {
-                                put("text", innerJson)
-                            })
-                        })
-                    })
-                })
-            })
-        }.toString()
+        val envelope =
+            buildJsonObject {
+                put(
+                    "candidates",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put(
+                                    "content",
+                                    buildJsonObject {
+                                        put(
+                                            "parts",
+                                            buildJsonArray {
+                                                add(
+                                                    buildJsonObject {
+                                                        put("thought", true)
+                                                        put("text", "Thinking about grammar band...")
+                                                    },
+                                                )
+                                                add(
+                                                    buildJsonObject {
+                                                        put("text", innerJson)
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }.toString()
 
         val result = ReviewResponseParser.parse(envelope, modelId)
         assertTrue(result is ReviewAiResult.Success)
@@ -115,20 +131,22 @@ class ReviewResponseParserTest {
 
     @Test
     fun normalizesInvalidOrNegativeOffsetsToNullWithoutFailingReview() {
-        val innerJson = validInnerJson(
-            corrections = """
-                [
-                  {
-                    "originalExcerpt": "bad offset",
-                    "suggestedCorrection": "valid offset",
-                    "category": "Usage",
-                    "explanation": "Offsets are invalid.",
-                    "startOffset": 12,
-                    "endOffset": 4
-                  }
-                ]
-            """.trimIndent(),
-        )
+        val innerJson =
+            validInnerJson(
+                corrections =
+                    """
+                    [
+                      {
+                        "originalExcerpt": "bad offset",
+                        "suggestedCorrection": "valid offset",
+                        "category": "Usage",
+                        "explanation": "Offsets are invalid.",
+                        "startOffset": 12,
+                        "endOffset": 4
+                      }
+                    ]
+                    """.trimIndent(),
+            )
 
         val result = ReviewResponseParser.parse(wrapInGeminiEnvelope(innerJson), modelId)
         assertTrue(result is ReviewAiResult.Success)
@@ -173,8 +191,9 @@ class ReviewResponseParserTest {
     fun rejectsMissingOrBlankRequiredSections() {
         val blankRewrite = wrapInGeminiEnvelope(validInnerJson(naturalRewrite = "   "))
         val blankFocus = wrapInGeminiEnvelope(validInnerJson(dailyFocus = ""))
-        val missingFocus = wrapInGeminiEnvelope(
-            """
+        val missingFocus =
+            wrapInGeminiEnvelope(
+                """
                 {
                   "grammarBand": 6.5,
                   "lexicalBand": 6.5,
@@ -182,10 +201,11 @@ class ReviewResponseParserTest {
                   "vocabularyUpgrades": [],
                   "naturalRewrite": "A clean rewrite."
                 }
-            """.trimIndent(),
-        )
-        val missingCorrections = wrapInGeminiEnvelope(
-            """
+                """.trimIndent(),
+            )
+        val missingCorrections =
+            wrapInGeminiEnvelope(
+                """
                 {
                   "grammarBand": 6.5,
                   "lexicalBand": 6.5,
@@ -193,8 +213,8 @@ class ReviewResponseParserTest {
                   "naturalRewrite": "A clean rewrite.",
                   "dailyFocus": "Check articles."
                 }
-            """.trimIndent(),
-        )
+                """.trimIndent(),
+            )
 
         listOf(blankRewrite, blankFocus, missingFocus, missingCorrections).forEach { raw ->
             val result = ReviewResponseParser.parse(raw, modelId)
@@ -205,20 +225,24 @@ class ReviewResponseParserTest {
 
     @Test
     fun rejectsBlankFieldsInsideCorrectionOrVocabularyUpgrade() {
-        val badCorrection = wrapInGeminiEnvelope(
-            validInnerJson(
-                corrections = """
-                    [{"originalExcerpt":" ", "suggestedCorrection":"went", "category":"Tense", "explanation":"Fix"}]
-                """.trimIndent(),
-            ),
-        )
-        val badUpgrade = wrapInGeminiEnvelope(
-            validInnerJson(
-                upgrades = """
-                    [{"expression":"great", "explanation":"", "exampleSentence":"Example."}]
-                """.trimIndent(),
-            ),
-        )
+        val badCorrection =
+            wrapInGeminiEnvelope(
+                validInnerJson(
+                    corrections =
+                        """
+                        [{"originalExcerpt":" ", "suggestedCorrection":"went", "category":"Tense", "explanation":"Fix"}]
+                        """.trimIndent(),
+                ),
+            )
+        val badUpgrade =
+            wrapInGeminiEnvelope(
+                validInnerJson(
+                    upgrades =
+                        """
+                        [{"expression":"great", "explanation":"", "exampleSentence":"Example."}]
+                        """.trimIndent(),
+                ),
+            )
 
         assertTrue(ReviewResponseParser.parse(badCorrection, modelId) is ReviewAiResult.Failure)
         assertTrue(ReviewResponseParser.parse(badUpgrade, modelId) is ReviewAiResult.Failure)
@@ -241,7 +265,8 @@ class ReviewResponseParserTest {
         upgrades: String = "[]",
         naturalRewrite: String = "Yesterday I walked home through the rain.",
         dailyFocus: String = "Use consistent past tense throughout your entry.",
-    ): String = """
+    ): String =
+        """
         {
           "grammarBand": $grammarBand,
           "lexicalBand": $lexicalBand,
@@ -250,28 +275,29 @@ class ReviewResponseParserTest {
           "naturalRewrite": ${Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(naturalRewrite))},
           "dailyFocus": ${Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(dailyFocus))}
         }
-    """.trimIndent()
+        """.trimIndent()
 
     private fun wrapInGeminiEnvelope(innerText: String): String =
         JsonObject(
             mapOf(
-                "candidates" to buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put(
-                                "content",
-                                buildJsonObject {
-                                    put(
-                                        "parts",
-                                        buildJsonArray {
-                                            add(buildJsonObject { put("text", innerText) })
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
-                },
+                "candidates" to
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put(
+                                    "content",
+                                    buildJsonObject {
+                                        put(
+                                            "parts",
+                                            buildJsonArray {
+                                                add(buildJsonObject { put("text", innerText) })
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    },
             ),
         ).toString()
 }

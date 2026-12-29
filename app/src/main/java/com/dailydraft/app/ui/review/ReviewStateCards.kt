@@ -24,14 +24,16 @@ import com.dailydraft.app.domain.model.ReviewDepth
 internal fun EmptyReviewCard() {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -65,14 +67,16 @@ internal fun RunReviewCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -101,11 +105,12 @@ internal fun RunReviewCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (hasExistingReview) {
-                        "Re-review with ${selectedDepth.label()}"
-                    } else {
-                        "Start ${selectedDepth.label()} Review"
-                    },
+                    text =
+                        if (hasExistingReview) {
+                            "Re-review with ${selectedDepth.label()}"
+                        } else {
+                            "Start ${selectedDepth.label()} Review"
+                        },
                 )
             }
         }

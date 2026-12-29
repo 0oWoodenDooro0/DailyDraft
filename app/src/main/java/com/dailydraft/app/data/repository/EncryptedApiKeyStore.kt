@@ -16,7 +16,6 @@ class EncryptedApiKeyStore(
     private val cipher: AesGcmCipher,
     private val degradedEventLogger: DegradedEventLogger,
 ) : ApiKeyStore {
-
     private val hasKeyFlow = MutableStateFlow(hasStoredPayload())
 
     override fun observeHasApiKey(): Flow<Boolean> = hasKeyFlow.asStateFlow()
@@ -27,10 +26,11 @@ class EncryptedApiKeyStore(
         val ciphertextEncoded = preferences.getString(KEY_CIPHERTEXT, null) ?: return null
         val ivEncoded = preferences.getString(KEY_IV, null) ?: return null
         return try {
-            val payload = EncryptedPayload(
-                ciphertext = Base64.decode(ciphertextEncoded, Base64.NO_WRAP),
-                iv = Base64.decode(ivEncoded, Base64.NO_WRAP),
-            )
+            val payload =
+                EncryptedPayload(
+                    ciphertext = Base64.decode(ciphertextEncoded, Base64.NO_WRAP),
+                    iv = Base64.decode(ivEncoded, Base64.NO_WRAP),
+                )
             val decrypted = cipher.decrypt(payload)
             String(decrypted, Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
         } catch (e: GeneralSecurityException) {
@@ -51,10 +51,12 @@ class EncryptedApiKeyStore(
             val encrypted = cipher.encrypt(trimmed.toByteArray(Charsets.UTF_8))
             val encodedCiphertext = Base64.encodeToString(encrypted.ciphertext, Base64.NO_WRAP)
             val encodedIv = Base64.encodeToString(encrypted.iv, Base64.NO_WRAP)
-            val saved = preferences.edit()
-                .putString(KEY_CIPHERTEXT, encodedCiphertext)
-                .putString(KEY_IV, encodedIv)
-                .commit()
+            val saved =
+                preferences
+                    .edit()
+                    .putString(KEY_CIPHERTEXT, encodedCiphertext)
+                    .putString(KEY_IV, encodedIv)
+                    .commit()
             if (!saved) {
                 return Result.failure(IllegalStateException("Failed to persist encrypted API key."))
             }
@@ -66,14 +68,18 @@ class EncryptedApiKeyStore(
     }
 
     override fun clearApiKey() {
-        preferences.edit()
+        preferences
+            .edit()
             .remove(KEY_CIPHERTEXT)
             .remove(KEY_IV)
             .commit()
         hasKeyFlow.value = false
     }
 
-    private fun resetCorruptedState(exception: Exception, fallbackCause: String) {
+    private fun resetCorruptedState(
+        exception: Exception,
+        fallbackCause: String,
+    ) {
         clearApiKey()
         val cause = exception::class.simpleName ?: fallbackCause
         degradedEventLogger.warn(

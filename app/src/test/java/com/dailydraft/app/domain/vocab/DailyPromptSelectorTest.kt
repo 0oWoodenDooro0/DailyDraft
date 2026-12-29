@@ -9,7 +9,6 @@ import org.junit.Test
 import java.time.LocalDate
 
 class DailyPromptSelectorTest {
-
     private fun item(
         id: Long,
         stage: MasteryStage = MasteryStage.NEW,
@@ -37,33 +36,36 @@ class DailyPromptSelectorTest {
 
     @Test
     fun excludesMasteredItemsAndReturnsEmptyWhenOnlyMasteredExist() {
-        val items = listOf(
-            item(1L, stage = MasteryStage.MASTERED, practiceCount = 0),
-            item(2L, stage = MasteryStage.MASTERED, practiceCount = 1),
-        )
+        val items =
+            listOf(
+                item(1L, stage = MasteryStage.MASTERED, practiceCount = 0),
+                item(2L, stage = MasteryStage.MASTERED, practiceCount = 1),
+            )
         assertTrue(DailyPromptSelector.select(items, day1).isEmpty())
     }
 
     @Test
     fun returnsAllEligibleItemsWhenFewerThanLimitExist() {
-        val items = listOf(
-            item(1L, stage = MasteryStage.NEW),
-            item(2L, stage = MasteryStage.MASTERED),
-            item(3L, stage = MasteryStage.PRACTICING, practiceCount = 2),
-        )
+        val items =
+            listOf(
+                item(1L, stage = MasteryStage.NEW),
+                item(2L, stage = MasteryStage.MASTERED),
+                item(3L, stage = MasteryStage.PRACTICING, practiceCount = 2),
+            )
         val selected = DailyPromptSelector.select(items, day1, swapIndex = 0)
         assertEquals(listOf(1L, 3L), selected.map { it.id })
     }
 
     @Test
     fun prioritizesLowestPracticeCountThenOldestLastPracticedAt() {
-        val items = listOf(
-            item(1L, stage = MasteryStage.PRACTICING, practiceCount = 5, lastPracticedAt = 100L),
-            item(2L, stage = MasteryStage.PRACTICING, practiceCount = 1, lastPracticedAt = 500L),
-            item(3L, stage = MasteryStage.PRACTICING, practiceCount = 1, lastPracticedAt = 200L),
-            item(4L, stage = MasteryStage.NEW, practiceCount = 0, lastPracticedAt = null),
-            item(5L, stage = MasteryStage.MASTERED, practiceCount = 0, lastPracticedAt = null),
-        )
+        val items =
+            listOf(
+                item(1L, stage = MasteryStage.PRACTICING, practiceCount = 5, lastPracticedAt = 100L),
+                item(2L, stage = MasteryStage.PRACTICING, practiceCount = 1, lastPracticedAt = 500L),
+                item(3L, stage = MasteryStage.PRACTICING, practiceCount = 1, lastPracticedAt = 200L),
+                item(4L, stage = MasteryStage.NEW, practiceCount = 0, lastPracticedAt = null),
+                item(5L, stage = MasteryStage.MASTERED, practiceCount = 0, lastPracticedAt = null),
+            )
         val selected = DailyPromptSelector.select(items, day1, swapIndex = 0)
         assertEquals(listOf(4L, 3L, 2L), selected.map { it.id })
     }

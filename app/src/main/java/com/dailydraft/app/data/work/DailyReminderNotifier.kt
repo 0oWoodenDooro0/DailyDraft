@@ -23,87 +23,93 @@ interface DailyReminderNotifier {
     fun showDailyReminderNotification(): Boolean
 }
 
-class AndroidDailyReminderNotifier @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val degradedEventLogger: DegradedEventLogger,
-) : DailyReminderNotifier {
-
-    override fun ensureChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply {
-            description = CHANNEL_DESCRIPTION
+class AndroidDailyReminderNotifier
+    @Inject
+    constructor(
+        @param:ApplicationContext private val context: Context,
+        private val degradedEventLogger: DegradedEventLogger,
+    ) : DailyReminderNotifier {
+        override fun ensureChannel() {
+            val channel =
+                NotificationChannel(
+                    CHANNEL_ID,
+                    CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = CHANNEL_DESCRIPTION
+                }
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(channel)
         }
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(channel)
+
+        override fun showDailyReminderNotification(): Boolean {
+            ensureChannel()
+
+            if (!hasPostNotificationsPermission(context)) {
+                degradedEventLogger.warn(
+                    LOG_TAG,
+                    "status=DEGRADED event=daily_reminder_notification cause=missing_post_notifications_permission",
+                )
+                return false
+            }
+
+            val notificationManagerCompat = NotificationManagerCompat.from(context)
+            if (!notificationManagerCompat.areNotificationsEnabled()) {
+                degradedEventLogger.warn(
+                    LOG_TAG,
+                    "status=DEGRADED event=daily_reminder_notification cause=notifications_disabled",
+                )
+                return false
+            }
+
+            val launchIntent =
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    context,
+                    PENDING_INTENT_REQUEST_CODE,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+
+            val notification =
+                NotificationCompat
+                    .Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle(NOTIFICATION_TITLE)
+                    .setContentText(NOTIFICATION_BODY)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .build()
+
+            return try {
+                notificationManagerCompat.notify(NOTIFICATION_ID, notification)
+                true
+            } catch (_: SecurityException) {
+                degradedEventLogger.warn(
+                    LOG_TAG,
+                    "status=DEGRADED event=daily_reminder_notification cause=missing_post_notifications_permission",
+                )
+                false
+            }
+        }
+
+        companion object {
+            const val CHANNEL_ID: String = "daily_writing_reminder"
+            const val NOTIFICATION_ID: Int = 1001
+            private const val PENDING_INTENT_REQUEST_CODE: Int = 1001
+            private const val CHANNEL_NAME: String = "Daily writing reminders"
+            private const val CHANNEL_DESCRIPTION: String =
+                "Reminds you to write a diary entry if you haven't written yet today."
+            private const val NOTIFICATION_TITLE: String = "Time for today's DailyDraft"
+            private const val NOTIFICATION_BODY: String =
+                "Take a few minutes to write today's diary entry."
+            private const val LOG_TAG: String = "DailyReminder"
+        }
     }
-
-    override fun showDailyReminderNotification(): Boolean {
-        ensureChannel()
-
-        if (!hasPostNotificationsPermission(context)) {
-            degradedEventLogger.warn(
-                LOG_TAG,
-                "status=DEGRADED event=daily_reminder_notification cause=missing_post_notifications_permission",
-            )
-            return false
-        }
-
-        val notificationManagerCompat = NotificationManagerCompat.from(context)
-        if (!notificationManagerCompat.areNotificationsEnabled()) {
-            degradedEventLogger.warn(
-                LOG_TAG,
-                "status=DEGRADED event=daily_reminder_notification cause=notifications_disabled",
-            )
-            return false
-        }
-
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            PENDING_INTENT_REQUEST_CODE,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(NOTIFICATION_TITLE)
-            .setContentText(NOTIFICATION_BODY)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-
-        return try {
-            notificationManagerCompat.notify(NOTIFICATION_ID, notification)
-            true
-        } catch (_: SecurityException) {
-            degradedEventLogger.warn(
-                LOG_TAG,
-                "status=DEGRADED event=daily_reminder_notification cause=missing_post_notifications_permission",
-            )
-            false
-        }
-    }
-
-    companion object {
-        const val CHANNEL_ID: String = "daily_writing_reminder"
-        const val NOTIFICATION_ID: Int = 1001
-        private const val PENDING_INTENT_REQUEST_CODE: Int = 1001
-        private const val CHANNEL_NAME: String = "Daily writing reminders"
-        private const val CHANNEL_DESCRIPTION: String =
-            "Reminds you to write a diary entry if you haven't written yet today."
-        private const val NOTIFICATION_TITLE: String = "Time for today's DailyDraft"
-        private const val NOTIFICATION_BODY: String =
-            "Take a few minutes to write today's diary entry."
-        private const val LOG_TAG: String = "DailyReminder"
-    }
-}
 
 fun hasPostNotificationsPermission(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

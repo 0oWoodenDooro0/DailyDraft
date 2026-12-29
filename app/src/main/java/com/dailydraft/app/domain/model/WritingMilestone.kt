@@ -18,11 +18,12 @@ object WritingMilestone {
         val count = rawWordCount.coerceAtLeast(0)
         val task1Reached = count >= TASK_1_WORDS
         val task2Reached = count >= TASK_2_WORDS
-        val nextMilestone = when {
-            !task1Reached -> TASK_1_WORDS
-            !task2Reached -> TASK_2_WORDS
-            else -> null
-        }
+        val nextMilestone =
+            when {
+                !task1Reached -> TASK_1_WORDS
+                !task2Reached -> TASK_2_WORDS
+                else -> null
+            }
         val wordsRemaining = if (nextMilestone != null) nextMilestone - count else 0
         return WritingMilestoneState(
             wordCount = count,

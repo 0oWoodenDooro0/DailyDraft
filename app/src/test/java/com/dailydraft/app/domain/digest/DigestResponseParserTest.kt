@@ -10,10 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DigestResponseParserTest {
-
     @Test
     fun parsesValidStructuredDigestResponse() {
-        val inner = """
+        val inner =
+            """
             {
               "patterns": [
                 {
@@ -32,7 +32,7 @@ class DigestResponseParserTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val result = DigestResponseParser.parse(wrapCandidate(inner), "gemini-3.5-flash-lite")
 
@@ -54,7 +54,8 @@ class DigestResponseParserTest {
 
     @Test
     fun clampsPatternsToThreeExamplesToThreeAndPracticeSentencesToTwo() {
-        val inner = """
+        val inner =
+            """
             {
               "patterns": [
                 {
@@ -74,7 +75,7 @@ class DigestResponseParserTest {
                 {"title": "Pattern 4", "category": "Spelling", "occurrenceCount": 1, "summary": "Should be clamped.", "examples": ["z"], "practiceSentences": []}
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val result = DigestResponseParser.parse(wrapCandidate(inner), "gemini-3.5-flash-lite")
 
@@ -88,7 +89,8 @@ class DigestResponseParserTest {
 
     @Test
     fun clampsNonPositiveOccurrenceCountToOne() {
-        val inner = """
+        val inner =
+            """
             {
               "patterns": [
                 {
@@ -109,7 +111,7 @@ class DigestResponseParserTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val result = DigestResponseParser.parse(wrapCandidate(inner), "gemini-3.5-flash-lite")
 
@@ -120,7 +122,8 @@ class DigestResponseParserTest {
 
     @Test
     fun rejectsBlankPatternTitle() {
-        val inner = """
+        val inner =
+            """
             {
               "patterns": [
                 {
@@ -133,7 +136,7 @@ class DigestResponseParserTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val result = DigestResponseParser.parse(wrapCandidate(inner), "gemini-3.5-flash-lite")
 
@@ -143,15 +146,16 @@ class DigestResponseParserTest {
 
     @Test
     fun rejectsEmptyMalformedAndMissingPatternsJson() {
-        val invalidBodies = listOf(
-            "",
-            "   ",
-            "not json at all",
-            """{"candidates":[]}""",
-            wrapCandidate("not valid inner json"),
-            wrapCandidate("""{"patterns":[]}"""),
-            wrapCandidate("""{"wrongField":123}"""),
-        )
+        val invalidBodies =
+            listOf(
+                "",
+                "   ",
+                "not json at all",
+                """{"candidates":[]}""",
+                wrapCandidate("not valid inner json"),
+                wrapCandidate("""{"patterns":[]}"""),
+                wrapCandidate("""{"wrongField":123}"""),
+            )
 
         invalidBodies.forEach { body ->
             val result = DigestResponseParser.parse(body, "gemini-3.5-flash-lite")

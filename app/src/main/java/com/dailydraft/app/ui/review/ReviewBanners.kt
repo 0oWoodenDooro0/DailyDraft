@@ -34,14 +34,16 @@ import com.dailydraft.app.domain.model.ReviewDepth
 internal fun SubmittingBanner(depth: ReviewDepth) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -70,32 +72,36 @@ internal fun PendingOrFailedBanner(
     depth: ReviewDepth,
     onRetry: () -> Unit,
 ) {
-    val containerColor = if (isPending) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.errorContainer
-    }
-    val contentColor = if (isPending) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.error
-    }
+    val containerColor =
+        if (isPending) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.errorContainer
+        }
+    val contentColor =
+        if (isPending) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.error
+        }
     val icon = if (isPending) Icons.Outlined.Schedule else Icons.Outlined.ErrorOutline
     val title = if (isPending) "Pending Review (${depth.label()})" else "Review Failed (${depth.label()})"
-    val description = if (isPending) {
-        "Your entry text is safely saved. It will submit automatically when connectivity returns, or you can retry now."
-    } else {
-        "Your entry text is safely saved. Fix the issue below and tap Retry to run this review again."
-    }
+    val description =
+        if (isPending) {
+            "Your entry text is safely saved. It will submit automatically when connectivity returns, or you can retry now."
+        } else {
+            "Your entry text is safely saved. Fix the issue below and tap Retry to run this review again."
+        }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -133,34 +139,38 @@ internal fun FeedbackMessageBanner(
     isError: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val containerColor = if (isError) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (isError) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val containerColor =
+        if (isError) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val contentColor =
+        if (isError) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = containerColor,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                imageVector = when {
-                    isError -> Icons.Outlined.ErrorOutline
-                    message.startsWith("Queued") -> Icons.Outlined.Schedule
-                    else -> Icons.Outlined.CheckCircle
-                },
+                imageVector =
+                    when {
+                        isError -> Icons.Outlined.ErrorOutline
+                        message.startsWith("Queued") -> Icons.Outlined.Schedule
+                        else -> Icons.Outlined.CheckCircle
+                    },
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(18.dp),

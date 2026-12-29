@@ -16,7 +16,6 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SharedPrefsModelSettingsRepositoryTest {
-
     private lateinit var prefs: SharedPreferences
     private lateinit var repository: SharedPrefsModelSettingsRepository
 
@@ -29,28 +28,31 @@ class SharedPrefsModelSettingsRepositoryTest {
     }
 
     @Test
-    fun returnsDefaultGemini3ModelsWhenUnconfigured() = runTest {
-        val settings = repository.getSettings()
-        assertEquals("gemini-3.5-flash-lite", settings.standardModelId)
-        assertEquals("gemini-3-flash-preview", settings.deeperModelId)
-        assertEquals("gemini-3.5-flash-lite", settings.modelIdFor(ReviewDepth.STANDARD))
-        assertEquals("gemini-3-flash-preview", settings.modelIdFor(ReviewDepth.DEEPER))
-        assertEquals(settings, repository.observeSettings().first())
-    }
+    fun returnsDefaultGemini3ModelsWhenUnconfigured() =
+        runTest {
+            val settings = repository.getSettings()
+            assertEquals("gemini-3.5-flash-lite", settings.standardModelId)
+            assertEquals("gemini-3-flash-preview", settings.deeperModelId)
+            assertEquals("gemini-3.5-flash-lite", settings.modelIdFor(ReviewDepth.STANDARD))
+            assertEquals("gemini-3-flash-preview", settings.modelIdFor(ReviewDepth.DEEPER))
+            assertEquals(settings, repository.observeSettings().first())
+        }
 
     @Test
-    fun savesTrimmedOverridesAndPersistsAcrossInstances() = runTest {
-        val result = repository.saveSettings(
-            standardModelId = "  gemini-custom-standard  ",
-            deeperModelId = "  gemini-custom-deeper  ",
-        )
+    fun savesTrimmedOverridesAndPersistsAcrossInstances() =
+        runTest {
+            val result =
+                repository.saveSettings(
+                    standardModelId = "  gemini-custom-standard  ",
+                    deeperModelId = "  gemini-custom-deeper  ",
+                )
 
-        assertTrue(result.isSuccess)
-        val reloaded = SharedPrefsModelSettingsRepository(prefs).getSettings()
-        assertEquals("gemini-custom-standard", reloaded.standardModelId)
-        assertEquals("gemini-custom-deeper", reloaded.deeperModelId)
-        assertEquals(reloaded, repository.observeSettings().first())
-    }
+            assertTrue(result.isSuccess)
+            val reloaded = SharedPrefsModelSettingsRepository(prefs).getSettings()
+            assertEquals("gemini-custom-standard", reloaded.standardModelId)
+            assertEquals("gemini-custom-deeper", reloaded.deeperModelId)
+            assertEquals(reloaded, repository.observeSettings().first())
+        }
 
     @Test
     fun rejectsBlankOrMalformedModelIds() {
@@ -64,12 +66,13 @@ class SharedPrefsModelSettingsRepositoryTest {
     }
 
     @Test
-    fun resetToDefaultsRestoresDefaultModelIds() = runTest {
-        assertTrue(repository.saveSettings("custom-a", "custom-b").isSuccess)
+    fun resetToDefaultsRestoresDefaultModelIds() =
+        runTest {
+            assertTrue(repository.saveSettings("custom-a", "custom-b").isSuccess)
 
-        val reset = repository.resetToDefaults()
-        assertEquals(ReviewSettings(), reset)
-        assertEquals(ReviewSettings(), repository.getSettings())
-        assertEquals(ReviewSettings(), repository.observeSettings().first())
-    }
+            val reset = repository.resetToDefaults()
+            assertEquals(ReviewSettings(), reset)
+            assertEquals(ReviewSettings(), repository.getSettings())
+            assertEquals(ReviewSettings(), repository.observeSettings().first())
+        }
 }

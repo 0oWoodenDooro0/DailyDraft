@@ -11,7 +11,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class DiaryEntryFilterTest {
-
     private val zone = ZoneId.of("America/New_York")
 
     private fun entry(
@@ -28,8 +27,15 @@ class DiaryEntryFilterTest {
         updatedAt = createdAt,
     )
 
-    private fun millis(date: LocalDate, hour: Int = 12): Long =
-        date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+    private fun millis(
+        date: LocalDate,
+        hour: Int = 12,
+    ): Long =
+        date
+            .atTime(hour, 0)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
 
     private val today = LocalDate.of(2026, 3, 18)
     private val now = millis(today, 15)
@@ -51,17 +57,19 @@ class DiaryEntryFilterTest {
 
     @Test
     fun keywordSearchIsCaseInsensitiveAndTrimsQuery() {
-        val entries = listOf(
-            entry(1, "IELTS TASK one practice", createdAt = now),
-            entry(2, "ielts task 2 essay", createdAt = now),
-            entry(3, "unrelated vocabulary", createdAt = now),
-        )
-        val result = DiaryEntryFilter.apply(
-            entries,
-            JournalFilter(query = "  iElTS tAsK  "),
-            now,
-            zone,
-        )
+        val entries =
+            listOf(
+                entry(1, "IELTS TASK one practice", createdAt = now),
+                entry(2, "ielts task 2 essay", createdAt = now),
+                entry(3, "unrelated vocabulary", createdAt = now),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                entries,
+                JournalFilter(query = "  iElTS tAsK  "),
+                now,
+                zone,
+            )
         assertEquals(listOf(1L, 2L), result.map { it.id })
     }
 
@@ -69,27 +77,30 @@ class DiaryEntryFilterTest {
 
     @Test
     fun statusFilterExcludesNonMatchingStatuses() {
-        val entries = listOf(
-            entry(1, "a", ReviewStatus.DRAFT, now),
-            entry(2, "b", ReviewStatus.PENDING_REVIEW, now),
-            entry(3, "c", ReviewStatus.REVIEWED, now),
-            entry(4, "d", ReviewStatus.REVIEW_FAILED, now),
-        )
-        val result = DiaryEntryFilter.apply(
-            entries,
-            JournalFilter(status = ReviewStatus.PENDING_REVIEW),
-            now,
-            zone,
-        )
+        val entries =
+            listOf(
+                entry(1, "a", ReviewStatus.DRAFT, now),
+                entry(2, "b", ReviewStatus.PENDING_REVIEW, now),
+                entry(3, "c", ReviewStatus.REVIEWED, now),
+                entry(4, "d", ReviewStatus.REVIEW_FAILED, now),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                entries,
+                JournalFilter(status = ReviewStatus.PENDING_REVIEW),
+                now,
+                zone,
+            )
         assertEquals(listOf(2L), result.map { it.id })
     }
 
     @Test
     fun allDateRangeKeepsEverythingRegardlessOfAge() {
-        val entries = listOf(
-            entry(1, "old", createdAt = millis(today.minusYears(2))),
-            entry(2, "new", createdAt = now),
-        )
+        val entries =
+            listOf(
+                entry(1, "old", createdAt = millis(today.minusYears(2))),
+                entry(2, "new", createdAt = now),
+            )
         val result = DiaryEntryFilter.apply(entries, JournalFilter(), now, zone)
         assertEquals(listOf(1L, 2L), result.map { it.id })
     }
@@ -98,25 +109,62 @@ class DiaryEntryFilterTest {
     fun last7DaysUsesLocalCalendarBoundariesInclusiveOfToday() {
         val window = DiaryEntryFilter.dateWindow(JournalDateRange.LAST_7_DAYS, now, zone)
         assertEquals(
-            today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli(),
+            today
+                .minusDays(6)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli(),
             window!!.first,
         )
         assertEquals(
-            today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            today
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli(),
             window.second,
         )
 
-        val entries = listOf(
-            entry(1, "boundary day", createdAt = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()),
-            entry(2, "just outside", createdAt = today.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()),
-            entry(3, "tomorrow-ish", createdAt = today.atTime(23, 59).atZone(zone).toInstant().toEpochMilli()),
-        )
-        val result = DiaryEntryFilter.apply(
-            entries,
-            JournalFilter(dateRange = JournalDateRange.LAST_7_DAYS),
-            now,
-            zone,
-        )
+        val entries =
+            listOf(
+                entry(
+                    1,
+                    "boundary day",
+                    createdAt =
+                        today
+                            .minusDays(6)
+                            .atStartOfDay(zone)
+                            .toInstant()
+                            .toEpochMilli(),
+                ),
+                entry(
+                    2,
+                    "just outside",
+                    createdAt =
+                        today
+                            .minusDays(7)
+                            .atStartOfDay(zone)
+                            .toInstant()
+                            .toEpochMilli(),
+                ),
+                entry(
+                    3,
+                    "tomorrow-ish",
+                    createdAt =
+                        today
+                            .atTime(23, 59)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli(),
+                ),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                entries,
+                JournalFilter(dateRange = JournalDateRange.LAST_7_DAYS),
+                now,
+                zone,
+            )
         assertEquals(listOf(1L, 3L), result.map { it.id })
     }
 
@@ -124,17 +172,42 @@ class DiaryEntryFilterTest {
     fun last30DaysWindowStartsTwentyNineDaysBack() {
         val window = DiaryEntryFilter.dateWindow(JournalDateRange.LAST_30_DAYS, now, zone)
         assertEquals(
-            today.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli(),
+            today
+                .minusDays(29)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli(),
             window!!.first,
         )
-        val excluded = entry(1, "day 30", createdAt = today.minusDays(30).atStartOfDay(zone).toInstant().toEpochMilli())
-        val included = entry(2, "day 29", createdAt = today.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli())
-        val result = DiaryEntryFilter.apply(
-            listOf(excluded, included),
-            JournalFilter(dateRange = JournalDateRange.LAST_30_DAYS),
-            now,
-            zone,
-        )
+        val excluded =
+            entry(
+                1,
+                "day 30",
+                createdAt =
+                    today
+                        .minusDays(30)
+                        .atStartOfDay(zone)
+                        .toInstant()
+                        .toEpochMilli(),
+            )
+        val included =
+            entry(
+                2,
+                "day 29",
+                createdAt =
+                    today
+                        .minusDays(29)
+                        .atStartOfDay(zone)
+                        .toInstant()
+                        .toEpochMilli(),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                listOf(excluded, included),
+                JournalFilter(dateRange = JournalDateRange.LAST_30_DAYS),
+                now,
+                zone,
+            )
         assertEquals(listOf(2L), result.map { it.id })
     }
 
@@ -142,38 +215,65 @@ class DiaryEntryFilterTest {
     fun thisMonthSpansFromFirstOfLocalMonthThroughToday() {
         val window = DiaryEntryFilter.dateWindow(JournalDateRange.THIS_MONTH, now, zone)
         assertEquals(
-            today.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            today
+                .withDayOfMonth(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli(),
             window!!.first,
         )
-        val lastMonth = entry(1, "feb", createdAt = today.minusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli())
-        val firstOfMarch = entry(2, "mar 1", createdAt = today.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli())
-        val result = DiaryEntryFilter.apply(
-            listOf(lastMonth, firstOfMarch),
-            JournalFilter(dateRange = JournalDateRange.THIS_MONTH),
-            now,
-            zone,
-        )
+        val lastMonth =
+            entry(
+                1,
+                "feb",
+                createdAt =
+                    today
+                        .minusMonths(1)
+                        .atStartOfDay(zone)
+                        .toInstant()
+                        .toEpochMilli(),
+            )
+        val firstOfMarch =
+            entry(
+                2,
+                "mar 1",
+                createdAt =
+                    today
+                        .withDayOfMonth(1)
+                        .atStartOfDay(zone)
+                        .toInstant()
+                        .toEpochMilli(),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                listOf(lastMonth, firstOfMarch),
+                JournalFilter(dateRange = JournalDateRange.THIS_MONTH),
+                now,
+                zone,
+            )
         assertEquals(listOf(2L), result.map { it.id })
     }
 
     @Test
     fun filtersComposeTogether() {
-        val entries = listOf(
-            entry(1, "ielts essay plan", ReviewStatus.DRAFT, now),
-            entry(2, "IELTS Essay", ReviewStatus.REVIEWED, now),
-            entry(3, "ielts essay", ReviewStatus.DRAFT, millis(today.minusDays(10))),
-            entry(4, "grammar notes", ReviewStatus.DRAFT, now),
-        )
-        val result = DiaryEntryFilter.apply(
-            entries,
-            JournalFilter(
-                query = "ielts",
-                status = ReviewStatus.DRAFT,
-                dateRange = JournalDateRange.LAST_7_DAYS,
-            ),
-            now,
-            zone,
-        )
+        val entries =
+            listOf(
+                entry(1, "ielts essay plan", ReviewStatus.DRAFT, now),
+                entry(2, "IELTS Essay", ReviewStatus.REVIEWED, now),
+                entry(3, "ielts essay", ReviewStatus.DRAFT, millis(today.minusDays(10))),
+                entry(4, "grammar notes", ReviewStatus.DRAFT, now),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                entries,
+                JournalFilter(
+                    query = "ielts",
+                    status = ReviewStatus.DRAFT,
+                    dateRange = JournalDateRange.LAST_7_DAYS,
+                ),
+                now,
+                zone,
+            )
         assertEquals(listOf(1L), result.map { it.id })
     }
 
@@ -181,22 +281,24 @@ class DiaryEntryFilterTest {
 
     @Test
     fun entriesOutsideWindowOrWithNonMatchingStatusAreExcluded() {
-        val entries = listOf(
-            entry(1, "match", ReviewStatus.DRAFT, now),
-            entry(2, "match wrong status", ReviewStatus.REVIEWED, now),
-            entry(3, "match too old", ReviewStatus.DRAFT, millis(today.minusDays(30))),
-            entry(4, "no keyword", ReviewStatus.DRAFT, now),
-        )
-        val result = DiaryEntryFilter.apply(
-            entries,
-            JournalFilter(
-                query = "match",
-                status = ReviewStatus.DRAFT,
-                dateRange = JournalDateRange.LAST_7_DAYS,
-            ),
-            now,
-            zone,
-        )
+        val entries =
+            listOf(
+                entry(1, "match", ReviewStatus.DRAFT, now),
+                entry(2, "match wrong status", ReviewStatus.REVIEWED, now),
+                entry(3, "match too old", ReviewStatus.DRAFT, millis(today.minusDays(30))),
+                entry(4, "no keyword", ReviewStatus.DRAFT, now),
+            )
+        val result =
+            DiaryEntryFilter.apply(
+                entries,
+                JournalFilter(
+                    query = "match",
+                    status = ReviewStatus.DRAFT,
+                    dateRange = JournalDateRange.LAST_7_DAYS,
+                ),
+                now,
+                zone,
+            )
         assertEquals(listOf(1L), result.map { it.id })
         assertFalse(result.any { it.id == 2L || it.id == 3L || it.id == 4L })
     }

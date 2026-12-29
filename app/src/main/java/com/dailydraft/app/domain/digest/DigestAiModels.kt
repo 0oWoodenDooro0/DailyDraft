@@ -9,8 +9,13 @@ data class DigestAiPayload(
 )
 
 sealed interface DigestAiResult {
-    data class Success(val payload: DigestAiPayload) : DigestAiResult
-    data class Failure(val error: ReviewAiError) : DigestAiResult
+    data class Success(
+        val payload: DigestAiPayload,
+    ) : DigestAiResult
+
+    data class Failure(
+        val error: ReviewAiError,
+    ) : DigestAiResult
 }
 
 interface DigestAiClient {
