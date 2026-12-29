@@ -15,7 +15,11 @@ import java.time.ZoneId
 
 sealed interface DigestGenerationResult {
     data object EmptyWindow : DigestGenerationResult
-    data class Generated(val digest: WeeklyMistakeDigest) : DigestGenerationResult
+
+    data class Generated(
+        val digest: WeeklyMistakeDigest,
+    ) : DigestGenerationResult
+
     data class DegradedFallback(
         val digest: WeeklyMistakeDigest,
         val error: ReviewAiError,
@@ -35,19 +39,22 @@ class WeeklyDigestCoordinator(
         val nowInstant = clock.instant()
         val windowEndMillis = nowInstant.toEpochMilli()
         val today = nowInstant.atZone(zoneId).toLocalDate()
-        val windowStartMillis = today.minusDays(ROLLING_DAYS_OFFSET)
-            .atStartOfDay(zoneId)
-            .toInstant()
-            .toEpochMilli()
+        val windowStartMillis =
+            today
+                .minusDays(ROLLING_DAYS_OFFSET)
+                .atStartOfDay(zoneId)
+                .toInstant()
+                .toEpochMilli()
 
         val entries = journalRepository.observeEntries().first()
         val reviews = reviewRepository.observeAllReviews().first()
 
         val latestReviewByEntryId = reviews.latestReviewByEntryId()
 
-        val windowEntries = entries
-            .filter { it.createdAt in windowStartMillis..windowEndMillis }
-            .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
+        val windowEntries =
+            entries
+                .filter { it.createdAt in windowStartMillis..windowEndMillis }
+                .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
 
         val corrections = mutableListOf<GrammarCorrection>()
         var sourceEntryCount = 0
@@ -64,39 +71,42 @@ class WeeklyDigestCoordinator(
         }
 
         var caughtExceptionType: String? = null
-        val aiResult = try {
-            digestAiClient.generateDigest(
-                corrections = corrections,
-                windowStartMillis = windowStartMillis,
-                windowEndMillis = windowEndMillis,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            caughtExceptionType = e::class.simpleName ?: "Exception"
-            DigestAiResult.Failure(
-                ReviewAiError.UnknownError(
-                    detail = "Unexpected error during digest generation",
-                    transient = true,
-                ),
-            )
-        }
+        val aiResult =
+            try {
+                digestAiClient.generateDigest(
+                    corrections = corrections,
+                    windowStartMillis = windowStartMillis,
+                    windowEndMillis = windowEndMillis,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                caughtExceptionType = e::class.simpleName ?: "Exception"
+                DigestAiResult.Failure(
+                    ReviewAiError.UnknownError(
+                        detail = "Unexpected error during digest generation",
+                        transient = true,
+                    ),
+                )
+            }
 
         return when (aiResult) {
             is DigestAiResult.Success -> {
-                val digest = WeeklyMistakeDigest(
-                    id = 0L,
-                    windowStartMillis = windowStartMillis,
-                    windowEndMillis = windowEndMillis,
-                    sourceEntryCount = sourceEntryCount,
-                    sourceCorrectionCount = corrections.size,
-                    isAiGenerated = true,
-                    modelId = aiResult.payload.modelId,
-                    patterns = aiResult.payload.patterns,
-                    createdAt = windowEndMillis,
-                )
+                val digest =
+                    WeeklyMistakeDigest(
+                        id = 0L,
+                        windowStartMillis = windowStartMillis,
+                        windowEndMillis = windowEndMillis,
+                        sourceEntryCount = sourceEntryCount,
+                        sourceCorrectionCount = corrections.size,
+                        isAiGenerated = true,
+                        modelId = aiResult.payload.modelId,
+                        patterns = aiResult.payload.patterns,
+                        createdAt = windowEndMillis,
+                    )
                 DigestGenerationResult.Generated(weeklyDigestRepository.saveDigest(digest))
             }
+
             is DigestAiResult.Failure -> {
                 val error = aiResult.error
                 val exceptionSuffix = caughtExceptionType?.let { " exception=$it" }.orEmpty()
@@ -105,13 +115,14 @@ class WeeklyDigestCoordinator(
                     "status=DEGRADED event=weekly_digest_fallback cause=${errorCauseTag(error)}$exceptionSuffix " +
                         "corrections=${corrections.size} entries=$sourceEntryCount",
                 )
-                val fallback = LocalDigestFallbackBuilder.build(
-                    corrections = corrections,
-                    windowStartMillis = windowStartMillis,
-                    windowEndMillis = windowEndMillis,
-                    sourceEntryCount = sourceEntryCount,
-                    createdAt = windowEndMillis,
-                )
+                val fallback =
+                    LocalDigestFallbackBuilder.build(
+                        corrections = corrections,
+                        windowStartMillis = windowStartMillis,
+                        windowEndMillis = windowEndMillis,
+                        sourceEntryCount = sourceEntryCount,
+                        createdAt = windowEndMillis,
+                    )
                 DigestGenerationResult.DegradedFallback(
                     digest = weeklyDigestRepository.saveDigest(fallback),
                     error = error,
@@ -120,17 +131,18 @@ class WeeklyDigestCoordinator(
         }
     }
 
-    private fun errorCauseTag(error: ReviewAiError): String = when (error) {
-        ReviewAiError.MissingApiKey -> "missing_api_key"
-        ReviewAiError.InvalidApiKey -> "auth_error"
-        is ReviewAiError.InvalidModel -> "invalid_model"
-        ReviewAiError.QuotaExceeded -> "rate_limited"
-        ReviewAiError.ServiceUnavailable -> "server_error"
-        ReviewAiError.NetworkTimeout -> "network_timeout"
-        ReviewAiError.Offline -> "offline"
-        is ReviewAiError.MalformedResponse -> "parse_error"
-        is ReviewAiError.UnknownError -> "unknown_error"
-    }
+    private fun errorCauseTag(error: ReviewAiError): String =
+        when (error) {
+            ReviewAiError.MissingApiKey -> "missing_api_key"
+            ReviewAiError.InvalidApiKey -> "auth_error"
+            is ReviewAiError.InvalidModel -> "invalid_model"
+            ReviewAiError.QuotaExceeded -> "rate_limited"
+            ReviewAiError.ServiceUnavailable -> "server_error"
+            ReviewAiError.NetworkTimeout -> "network_timeout"
+            ReviewAiError.Offline -> "offline"
+            is ReviewAiError.MalformedResponse -> "parse_error"
+            is ReviewAiError.UnknownError -> "unknown_error"
+        }
 
     companion object {
         private const val LOG_TAG = "WeeklyDigest"

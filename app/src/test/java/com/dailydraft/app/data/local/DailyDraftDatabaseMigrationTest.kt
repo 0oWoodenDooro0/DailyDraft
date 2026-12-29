@@ -22,7 +22,6 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class DailyDraftDatabaseMigrationTest {
-
     private lateinit var context: Context
     private val dbName = "migration-test-v1-to-v2.db"
     private var migratedDb: DailyDraftDatabase? = null
@@ -40,67 +39,72 @@ class DailyDraftDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesV1SchemaAndDataIntactToV2WithWeeklyDigests() = runTest {
-        seedVersion1Database()
+    fun migratesV1SchemaAndDataIntactToV2WithWeeklyDigests() =
+        runTest {
+            seedVersion1Database()
 
-        val database = Room.databaseBuilder(context, DailyDraftDatabase::class.java, dbName)
-            .addMigrations(DatabaseModule.MIGRATION_1_2)
-            .allowMainThreadQueries()
-            .build()
-        migratedDb = database
+            val database =
+                Room
+                    .databaseBuilder(context, DailyDraftDatabase::class.java, dbName)
+                    .addMigrations(DatabaseModule.MIGRATION_1_2)
+                    .allowMainThreadQueries()
+                    .build()
+            migratedDb = database
 
-        // Trigger open + Room schema validation + MIGRATION_1_2 execution.
-        val entries = database.diaryEntryDao().getEntryById(10L)
-        assertEquals("Seeded diary entry body.", entries?.body)
-        assertEquals(4, entries?.wordCount)
+            // Trigger open + Room schema validation + MIGRATION_1_2 execution.
+            val entries = database.diaryEntryDao().getEntryById(10L)
+            assertEquals("Seeded diary entry body.", entries?.body)
+            assertEquals(4, entries?.wordCount)
 
-        val review = database.reviewDao().getReviewById(20L)
-        assertEquals(10L, review?.entryId)
-        assertEquals(6.5, review?.grammarBand ?: 0.0, 0.001)
-        assertEquals(7.0, review?.lexicalBand ?: 0.0, 0.001)
+            val review = database.reviewDao().getReviewById(20L)
+            assertEquals(10L, review?.entryId)
+            assertEquals(6.5, review?.grammarBand ?: 0.0, 0.001)
+            assertEquals(7.0, review?.lexicalBand ?: 0.0, 0.001)
 
-        val vocabItem = database.vocabularyDao().getItemById(30L)
-        assertEquals("vivid memory", vocabItem?.expression)
-        assertEquals(10L, vocabItem?.sourceEntryId)
-        assertEquals(20L, vocabItem?.sourceReviewId)
+            val vocabItem = database.vocabularyDao().getItemById(30L)
+            assertEquals("vivid memory", vocabItem?.expression)
+            assertEquals(10L, vocabItem?.sourceEntryId)
+            assertEquals(20L, vocabItem?.sourceReviewId)
 
-        val usages = database.vocabularyDao().getUsagesForEntry(10L)
-        assertEquals(1, usages.size)
-        assertEquals(30L, usages.single().vocabItemId)
+            val usages = database.vocabularyDao().getUsagesForEntry(10L)
+            assertEquals(1, usages.size)
+            assertEquals(30L, usages.single().vocabItemId)
 
-        // Verify weekly_digests table is usable end-to-end and indexed on created_at.
-        val insertedId = database.weeklyDigestDao().insertDigest(
-            WeeklyMistakeDigestEntity(
-                windowStartMillis = 1_000L,
-                windowEndMillis = 604_801_000L,
-                sourceEntryCount = 3,
-                sourceCorrectionCount = 7,
-                isAiGenerated = true,
-                modelId = "gemini-3.5-flash-lite",
-                patternsJson = "[]",
-                createdAt = 604_900_000L,
-            ),
-        )
-        assertTrue(insertedId > 0L)
-        val latest = database.weeklyDigestDao().getLatestDigest()
-        assertEquals(insertedId, latest?.id)
-        assertEquals(3, latest?.sourceEntryCount)
-        assertEquals(7, latest?.sourceCorrectionCount)
-        assertEquals(true, latest?.isAiGenerated)
-        assertEquals("gemini-3.5-flash-lite", latest?.modelId)
+            // Verify weekly_digests table is usable end-to-end and indexed on created_at.
+            val insertedId =
+                database.weeklyDigestDao().insertDigest(
+                    WeeklyMistakeDigestEntity(
+                        windowStartMillis = 1_000L,
+                        windowEndMillis = 604_801_000L,
+                        sourceEntryCount = 3,
+                        sourceCorrectionCount = 7,
+                        isAiGenerated = true,
+                        modelId = "gemini-3.5-flash-lite",
+                        patternsJson = "[]",
+                        createdAt = 604_900_000L,
+                    ),
+                )
+            assertTrue(insertedId > 0L)
+            val latest = database.weeklyDigestDao().getLatestDigest()
+            assertEquals(insertedId, latest?.id)
+            assertEquals(3, latest?.sourceEntryCount)
+            assertEquals(7, latest?.sourceCorrectionCount)
+            assertEquals(true, latest?.isAiGenerated)
+            assertEquals("gemini-3.5-flash-lite", latest?.modelId)
 
-        val indexExists = database.openHelper.readableDatabase
-            .query("PRAGMA index_list('weekly_digests')")
-            .use { cursor ->
-                val nameCol = cursor.getColumnIndexOrThrow("name")
-                buildList {
-                    while (cursor.moveToNext()) {
-                        add(cursor.getString(nameCol))
+            val indexExists =
+                database.openHelper.readableDatabase
+                    .query("PRAGMA index_list('weekly_digests')")
+                    .use { cursor ->
+                        val nameCol = cursor.getColumnIndexOrThrow("name")
+                        buildList {
+                            while (cursor.moveToNext()) {
+                                add(cursor.getString(nameCol))
+                            }
+                        }.contains("index_weekly_digests_created_at")
                     }
-                }.contains("index_weekly_digests_created_at")
-            }
-        assertTrue("Expected index_weekly_digests_created_at to exist", indexExists)
-    }
+            assertTrue("Expected index_weekly_digests_created_at to exist", indexExists)
+        }
 
     private fun seedVersion1Database() {
         val dbFile = context.getDatabasePath(dbName)
@@ -114,12 +118,18 @@ class DailyDraftDatabaseMigrationTest {
             entities.forEach { entityElement ->
                 val entityObj = entityElement.jsonObject
                 val tableName = entityObj.getValue("tableName").jsonPrimitive.content
-                val createSql = entityObj.getValue("createSql").jsonPrimitive.content
-                    .replace("\${TABLE_NAME}", tableName)
+                val createSql =
+                    entityObj
+                        .getValue("createSql")
+                        .jsonPrimitive.content
+                        .replace("\${TABLE_NAME}", tableName)
                 db.execSQL(createSql)
                 entityObj["indices"]?.jsonArray?.forEach { indexElement ->
-                    val indexSql = indexElement.jsonObject.getValue("createSql").jsonPrimitive.content
-                        .replace("\${TABLE_NAME}", tableName)
+                    val indexSql =
+                        indexElement.jsonObject
+                            .getValue("createSql")
+                            .jsonPrimitive.content
+                            .replace("\${TABLE_NAME}", tableName)
                     db.execSQL(indexSql)
                 }
             }
@@ -168,7 +178,9 @@ class DailyDraftDatabaseMigrationTest {
         }
     }
 
-    private fun loadSchemaV1() = Json.parseToJsonElement(
-        File("schemas/com.dailydraft.app.data.local.DailyDraftDatabase/1.json").readText(),
-    ).jsonObject
+    private fun loadSchemaV1() =
+        Json
+            .parseToJsonElement(
+                File("schemas/com.dailydraft.app.data.local.DailyDraftDatabase/1.json").readText(),
+            ).jsonObject
 }

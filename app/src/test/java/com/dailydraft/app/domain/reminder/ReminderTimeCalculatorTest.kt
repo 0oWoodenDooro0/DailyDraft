@@ -10,7 +10,6 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ReminderTimeCalculatorTest {
-
     private val utc = ZoneId.of("UTC")
     private val newYork = ZoneId.of("America/New_York")
     private val taipei = ZoneId.of("Asia/Taipei")

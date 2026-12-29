@@ -36,23 +36,23 @@ private data class TopLevelDestination(
     val icon: ImageVector,
 )
 
-private val TopLevelDestinations = listOf(
-    TopLevelDestination(Route.Journal, "Journal", Icons.Outlined.EditNote),
-    TopLevelDestination(Route.Vocab, "Vocab", Icons.Outlined.Book),
-    TopLevelDestination(Route.Insights, "Insights", Icons.Outlined.Insights),
-    TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
-)
+private val TopLevelDestinations =
+    listOf(
+        TopLevelDestination(Route.Journal, "Journal", Icons.Outlined.EditNote),
+        TopLevelDestination(Route.Vocab, "Vocab", Icons.Outlined.Book),
+        TopLevelDestination(Route.Insights, "Insights", Icons.Outlined.Insights),
+        TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
+    )
 
 @Composable
-fun DailyDraftNavHost(
-    modifier: Modifier = Modifier,
-) {
+fun DailyDraftNavHost(modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val showBottomBar = TopLevelDestinations.any { destination ->
-        currentDestination?.hasRoute(destination.route::class) == true
-    }
+    val showBottomBar =
+        TopLevelDestinations.any { destination ->
+            currentDestination?.hasRoute(destination.route::class) == true
+        }
 
     Scaffold(
         modifier = modifier,

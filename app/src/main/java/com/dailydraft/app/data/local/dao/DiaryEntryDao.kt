@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DiaryEntryDao {
-
     @Query("SELECT * FROM diary_entries ORDER BY created_at DESC, id DESC")
     fun observeAllEntries(): Flow<List<DiaryEntryEntity>>
 

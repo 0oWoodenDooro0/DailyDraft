@@ -85,10 +85,12 @@ fun JournalScreen(
     modifier: Modifier = Modifier,
     onReviewClick: (Long) -> Unit = {},
 ) {
-    val dateFormatter = remember {
-        DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm", Locale.getDefault())
-            .withZone(ZoneId.systemDefault())
-    }
+    val dateFormatter =
+        remember {
+            DateTimeFormatter
+                .ofPattern("EEE, MMM d · HH:mm", Locale.getDefault())
+                .withZone(ZoneId.systemDefault())
+        }
 
     Scaffold(
         modifier = modifier,
@@ -112,9 +114,10 @@ fun JournalScreen(
         },
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -144,9 +147,10 @@ fun JournalScreen(
 
             item(key = "status_filter_chips") {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
@@ -166,9 +170,10 @@ fun JournalScreen(
 
             item(key = "date_range_chips") {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     JournalDateRange.options.forEach { range ->
@@ -208,9 +213,10 @@ fun JournalScreen(
             } else if (!uiState.isLoading) {
                 item(key = "empty_state") {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp, horizontal = 24.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
@@ -240,9 +246,10 @@ fun JournalScreen(
 @Composable
 private fun NoMatchingEntriesState(onClearFilters: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 48.dp, horizontal = 24.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 48.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
@@ -269,12 +276,13 @@ private fun NoMatchingEntriesState(onClearFilters: () -> Unit) {
     }
 }
 
-private val StatusChipLabels: List<Pair<ReviewStatus, String>> = listOf(
-    ReviewStatus.DRAFT to "Draft",
-    ReviewStatus.PENDING_REVIEW to "Pending",
-    ReviewStatus.REVIEWED to "Reviewed",
-    ReviewStatus.REVIEW_FAILED to "Failed",
-)
+private val StatusChipLabels: List<Pair<ReviewStatus, String>> =
+    listOf(
+        ReviewStatus.DRAFT to "Draft",
+        ReviewStatus.PENDING_REVIEW to "Pending",
+        ReviewStatus.REVIEWED to "Reviewed",
+        ReviewStatus.REVIEW_FAILED to "Failed",
+    )
 
 @Composable
 private fun TodayDraftCard(
@@ -283,14 +291,16 @@ private fun TodayDraftCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
         ) {
             Text(
                 text = if (todayDraft != null) "Today's Draft" else "Today's Writing",
@@ -299,12 +309,13 @@ private fun TodayDraftCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = if (todayDraft != null) {
-                    val unit = if (todayDraft.wordCount == 1) "word" else "words"
-                    "${todayDraft.wordCount} $unit · Ready to continue"
-                } else {
-                    "Capture your thoughts today with quiet 150 and 250 word milestones."
-                },
+                text =
+                    if (todayDraft != null) {
+                        val unit = if (todayDraft.wordCount == 1) "word" else "words"
+                        "${todayDraft.wordCount} $unit · Ready to continue"
+                    } else {
+                        "Capture your thoughts today with quiet 150 and 250 word milestones."
+                    },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
             )
@@ -324,17 +335,20 @@ private fun DiaryEntryCard(
     onReviewClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -367,12 +381,13 @@ private fun DiaryEntryCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val actionLabel = when (entry.reviewStatus) {
-                    ReviewStatus.DRAFT -> null
-                    ReviewStatus.REVIEWED -> "View Review"
-                    ReviewStatus.PENDING_REVIEW -> "Pending · Retry"
-                    ReviewStatus.REVIEW_FAILED -> "Retry Review"
-                }
+                val actionLabel =
+                    when (entry.reviewStatus) {
+                        ReviewStatus.DRAFT -> null
+                        ReviewStatus.REVIEWED -> "View Review"
+                        ReviewStatus.PENDING_REVIEW -> "Pending · Retry"
+                        ReviewStatus.REVIEW_FAILED -> "Retry Review"
+                    }
                 if (actionLabel != null) {
                     TextButton(onClick = onReviewClick) {
                         Text(
@@ -388,28 +403,40 @@ private fun DiaryEntryCard(
 
 @Composable
 private fun StatusBadge(status: ReviewStatus) {
-    val (label, containerColor, contentColor) = when (status) {
-        ReviewStatus.DRAFT -> Triple(
-            "Draft",
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ReviewStatus.PENDING_REVIEW -> Triple(
-            "Pending Review",
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-        ReviewStatus.REVIEWED -> Triple(
-            "Reviewed",
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        ReviewStatus.REVIEW_FAILED -> Triple(
-            "Review Failed",
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.error,
-        )
-    }
+    val (label, containerColor, contentColor) =
+        when (status) {
+            ReviewStatus.DRAFT -> {
+                Triple(
+                    "Draft",
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            ReviewStatus.PENDING_REVIEW -> {
+                Triple(
+                    "Pending Review",
+                    MaterialTheme.colorScheme.secondaryContainer,
+                    MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+
+            ReviewStatus.REVIEWED -> {
+                Triple(
+                    "Reviewed",
+                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+
+            ReviewStatus.REVIEW_FAILED -> {
+                Triple(
+                    "Review Failed",
+                    MaterialTheme.colorScheme.errorContainer,
+                    MaterialTheme.colorScheme.error,
+                )
+            }
+        }
     Surface(
         shape = MaterialTheme.shapes.small,
         color = containerColor,

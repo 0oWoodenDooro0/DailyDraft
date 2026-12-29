@@ -5,9 +5,7 @@ import java.util.Locale
 object ExpressionNormalizer {
     private val WHITESPACE_REGEX = Regex("\\s+")
 
-    fun normalize(raw: String): String =
-        raw.trim().replace(WHITESPACE_REGEX, " ").lowercase(Locale.US)
+    fun normalize(raw: String): String = raw.trim().replace(WHITESPACE_REGEX, " ").lowercase(Locale.US)
 
-    fun display(raw: String): String =
-        raw.trim().replace(WHITESPACE_REGEX, " ")
+    fun display(raw: String): String = raw.trim().replace(WHITESPACE_REGEX, " ")
 }

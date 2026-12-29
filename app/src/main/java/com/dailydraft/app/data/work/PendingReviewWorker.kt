@@ -12,41 +12,45 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
 @HiltWorker
-class PendingReviewWorker @AssistedInject constructor(
-    @Assisted appContext: Context,
-    @Assisted workerParams: WorkerParameters,
-    private val journalRepository: JournalRepository,
-    private val reviewCoordinator: ReviewCoordinator,
-) : CoroutineWorker(appContext, workerParams) {
+class PendingReviewWorker
+    @AssistedInject
+    constructor(
+        @Assisted appContext: Context,
+        @Assisted workerParams: WorkerParameters,
+        private val journalRepository: JournalRepository,
+        private val reviewCoordinator: ReviewCoordinator,
+    ) : CoroutineWorker(appContext, workerParams) {
+        override suspend fun doWork(): Result {
+            val pendingEntries = journalRepository.getEntriesByStatus(ReviewStatus.PENDING_REVIEW)
+            if (pendingEntries.isEmpty()) {
+                return Result.success()
+            }
 
-    override suspend fun doWork(): Result {
-        val pendingEntries = journalRepository.getEntriesByStatus(ReviewStatus.PENDING_REVIEW)
-        if (pendingEntries.isEmpty()) {
-            return Result.success()
-        }
+            var hasTransientFailure = false
+            for (entry in pendingEntries) {
+                val outcome =
+                    reviewCoordinator.retryPendingReview(
+                        entryId = entry.id,
+                        scheduleOnTransientFailure = false,
+                    )
+                when (outcome) {
+                    is ReviewSubmissionResult.Success,
+                    is ReviewSubmissionResult.Failed,
+                    is ReviewSubmissionResult.Rejected,
+                    -> {
+                        Unit
+                    }
 
-        var hasTransientFailure = false
-        for (entry in pendingEntries) {
-            val outcome = reviewCoordinator.retryPendingReview(
-                entryId = entry.id,
-                scheduleOnTransientFailure = false,
-            )
-            when (outcome) {
-                is ReviewSubmissionResult.Success,
-                is ReviewSubmissionResult.Failed,
-                is ReviewSubmissionResult.Rejected,
-                -> Unit
-
-                is ReviewSubmissionResult.Queued -> {
-                    hasTransientFailure = true
+                    is ReviewSubmissionResult.Queued -> {
+                        hasTransientFailure = true
+                    }
                 }
             }
+
+            return if (hasTransientFailure) Result.retry() else Result.success()
         }
 
-        return if (hasTransientFailure) Result.retry() else Result.success()
+        companion object {
+            const val UNIQUE_WORK_NAME: String = "pending_review_sync"
+        }
     }
-
-    companion object {
-        const val UNIQUE_WORK_NAME: String = "pending_review_sync"
-    }
-}

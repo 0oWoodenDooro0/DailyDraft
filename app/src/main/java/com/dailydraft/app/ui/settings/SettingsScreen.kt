@@ -1,7 +1,6 @@
 package com.dailydraft.app.ui.settings
 
 import android.Manifest
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,36 +75,40 @@ fun SettingsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onReminderEnabledChanged(true)
-        } else {
-            viewModel.onReminderPermissionDenied()
+    val notificationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) {
+                viewModel.onReminderEnabledChanged(true)
+            } else {
+                viewModel.onReminderPermissionDenied()
+            }
         }
-    }
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) {
-            viewModel.onExportBackup(uri.toString())
+    val exportBackupLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri != null) {
+                viewModel.onExportBackup(uri.toString())
+            }
         }
-    }
-    val restoreBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            viewModel.onBackupFileSelectedForRestore(uri.toString())
+    val restoreBackupLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                viewModel.onBackupFileSelectedForRestore(uri.toString())
+            }
         }
-    }
-    val exportDiaryTextLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri ->
-        if (uri != null) {
-            viewModel.onExportPlainTextDiary(uri.toString())
+    val exportDiaryTextLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("text/plain"),
+        ) { uri ->
+            if (uri != null) {
+                viewModel.onExportPlainTextDiary(uri.toString())
+            }
         }
-    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onNotificationPermissionStatusChanged(
@@ -182,11 +185,12 @@ fun SettingsScreen(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ApiKeyCard(
@@ -276,34 +280,38 @@ private fun ApiKeyCard(
                 modifier = Modifier.fillMaxWidth(),
                 label = {
                     Text(
-                        text = if (uiState.hasSavedApiKey) {
-                            "Replace saved API key"
-                        } else {
-                            "Enter Gemini API key"
-                        },
+                        text =
+                            if (uiState.hasSavedApiKey) {
+                                "Replace saved API key"
+                            } else {
+                                "Enter Gemini API key"
+                            },
                     )
                 },
                 placeholder = { Text(text = "AIza...") },
                 singleLine = true,
-                visualTransformation = if (uiState.apiKeyVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
+                visualTransformation =
+                    if (uiState.apiKeyVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
                     IconButton(onClick = onToggleApiKeyVisibility) {
                         Icon(
-                            imageVector = if (uiState.apiKeyVisible) {
-                                Icons.Outlined.VisibilityOff
-                            } else {
-                                Icons.Outlined.Visibility
-                            },
-                            contentDescription = if (uiState.apiKeyVisible) {
-                                "Hide API key"
-                            } else {
-                                "Show API key"
-                            },
+                            imageVector =
+                                if (uiState.apiKeyVisible) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                            contentDescription =
+                                if (uiState.apiKeyVisible) {
+                                    "Hide API key"
+                                } else {
+                                    "Show API key"
+                                },
                         )
                     }
                 },
@@ -333,16 +341,18 @@ private fun ApiKeyCard(
 
 @Composable
 private fun ApiKeyStatusChip(hasSavedApiKey: Boolean) {
-    val containerColor = if (hasSavedApiKey) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = if (hasSavedApiKey) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val containerColor =
+        if (hasSavedApiKey) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        }
+    val contentColor =
+        if (hasSavedApiKey) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
     Surface(
         color = containerColor,
         contentColor = contentColor,
@@ -514,9 +524,10 @@ private fun DailyReminderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -536,9 +547,10 @@ private fun DailyReminderCard(
             }
 
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showTimePicker = true },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { showTimePicker = true },
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = MaterialTheme.shapes.small,
             ) {
@@ -572,10 +584,13 @@ private fun DailyReminderCard(
 
             if (uiState.showReminderPermissionWarning) {
                 FeedbackBanner(
-                    feedback = SettingsFeedback(
-                        message = "Notifications are blocked in Android settings — enable them to receive daily reminders.",
-                        tone = FeedbackTone.ERROR,
-                    ),
+                    feedback =
+                        SettingsFeedback(
+                            message =
+                                "Notifications are blocked in Android settings — " +
+                                    "enable them to receive daily reminders.",
+                            tone = FeedbackTone.ERROR,
+                        ),
                 )
             }
 
@@ -586,11 +601,12 @@ private fun DailyReminderCard(
     }
 
     if (showTimePicker) {
-        val timePickerState = rememberTimePickerState(
-            initialHour = uiState.reminderHour,
-            initialMinute = uiState.reminderMinute,
-            is24Hour = true,
-        )
+        val timePickerState =
+            rememberTimePickerState(
+                initialHour = uiState.reminderHour,
+                initialMinute = uiState.reminderMinute,
+                is24Hour = true,
+            )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
             title = { Text(text = "Reminder time") },
@@ -647,7 +663,9 @@ private fun DataAndBackupCard(
             }
 
             Text(
-                text = "Export all entries, reviews, vocabulary, weekly digests, and preferences as JSON, or save your diary as plain text. Your Gemini API key is never included in backups.",
+                text =
+                    "Export all entries, reviews, vocabulary, weekly digests, and preferences as JSON, " +
+                        "or save your diary as plain text. Your Gemini API key is never included in backups.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -745,12 +763,20 @@ private fun RestoreConfirmationDialog(
                     ) {
                         Text(text = "Diary entries: ${summary.entryCount}", style = MaterialTheme.typography.bodySmall)
                         Text(text = "Reviews: ${summary.reviewCount}", style = MaterialTheme.typography.bodySmall)
-                        Text(text = "Vocabulary items: ${summary.vocabularyCount}", style = MaterialTheme.typography.bodySmall)
-                        Text(text = "Weekly digests: ${summary.weeklyDigestCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "Vocabulary items: ${summary.vocabularyCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            text = "Weekly digests: ${summary.weeklyDigestCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                 Text(
-                    text = "All existing local data will be replaced atomically. Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
+                    text =
+                        "All existing local data will be replaced atomically. " +
+                            "Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -771,18 +797,21 @@ private fun RestoreConfirmationDialog(
 
 @Composable
 private fun FeedbackBanner(feedback: SettingsFeedback) {
-    val containerColor = when (feedback.tone) {
-        FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer
-        FeedbackTone.ERROR -> MaterialTheme.colorScheme.errorContainer
-    }
-    val contentColor = when (feedback.tone) {
-        FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.onPrimaryContainer
-        FeedbackTone.ERROR -> MaterialTheme.colorScheme.error
-    }
-    val icon = when (feedback.tone) {
-        FeedbackTone.SUCCESS -> Icons.Outlined.CheckCircle
-        FeedbackTone.ERROR -> Icons.Outlined.ErrorOutline
-    }
+    val containerColor =
+        when (feedback.tone) {
+            FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer
+            FeedbackTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+        }
+    val contentColor =
+        when (feedback.tone) {
+            FeedbackTone.SUCCESS -> MaterialTheme.colorScheme.onPrimaryContainer
+            FeedbackTone.ERROR -> MaterialTheme.colorScheme.error
+        }
+    val icon =
+        when (feedback.tone) {
+            FeedbackTone.SUCCESS -> Icons.Outlined.CheckCircle
+            FeedbackTone.ERROR -> Icons.Outlined.ErrorOutline
+        }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -811,9 +840,10 @@ private fun FeedbackBanner(feedback: SettingsFeedback) {
 @Composable
 private fun PrivacyNote() {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -824,7 +854,9 @@ private fun PrivacyNote() {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "Your API key is encrypted on this device with Android Keystore (AES-256-GCM), excluded from backups, and sent only in request headers to Google's Gemini API.",
+            text =
+                "Your API key is encrypted on this device with Android Keystore (AES-256-GCM), " +
+                    "excluded from backups, and sent only in request headers to Google's Gemini API.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.asStateFlow
 class SharedPrefsReminderSettingsRepository(
     private val preferences: SharedPreferences,
 ) : ReminderSettingsRepository {
-
     private val settingsFlow = MutableStateFlow(readSettings())
 
     override fun observeReminderSettings(): Flow<ReminderSettings> = settingsFlow.asStateFlow()
@@ -22,11 +21,13 @@ class SharedPrefsReminderSettingsRepository(
             "Reminder time out of range: hour=${settings.hour}, minute=${settings.minute}. Expected hour in 0..23 and minute in 0..59."
         }
 
-        val saved = preferences.edit()
-            .putBoolean(KEY_ENABLED, settings.enabled)
-            .putInt(KEY_HOUR, settings.hour)
-            .putInt(KEY_MINUTE, settings.minute)
-            .commit()
+        val saved =
+            preferences
+                .edit()
+                .putBoolean(KEY_ENABLED, settings.enabled)
+                .putInt(KEY_HOUR, settings.hour)
+                .putInt(KEY_MINUTE, settings.minute)
+                .commit()
         if (!saved) {
             throw IllegalStateException("Failed to persist reminder settings.")
         }
@@ -35,25 +36,30 @@ class SharedPrefsReminderSettingsRepository(
     }
 
     private fun readSettings(): ReminderSettings {
-        val enabled = try {
-            preferences.getBoolean(KEY_ENABLED, false)
-        } catch (_: ClassCastException) {
-            false
-        }
-        val hour = try {
-            preferences.getInt(KEY_HOUR, ReminderSettings.DEFAULT_HOUR)
-                .takeIf { it in 0..23 }
-                ?: ReminderSettings.DEFAULT_HOUR
-        } catch (_: ClassCastException) {
-            ReminderSettings.DEFAULT_HOUR
-        }
-        val minute = try {
-            preferences.getInt(KEY_MINUTE, ReminderSettings.DEFAULT_MINUTE)
-                .takeIf { it in 0..59 }
-                ?: ReminderSettings.DEFAULT_MINUTE
-        } catch (_: ClassCastException) {
-            ReminderSettings.DEFAULT_MINUTE
-        }
+        val enabled =
+            try {
+                preferences.getBoolean(KEY_ENABLED, false)
+            } catch (_: ClassCastException) {
+                false
+            }
+        val hour =
+            try {
+                preferences
+                    .getInt(KEY_HOUR, ReminderSettings.DEFAULT_HOUR)
+                    .takeIf { it in 0..23 }
+                    ?: ReminderSettings.DEFAULT_HOUR
+            } catch (_: ClassCastException) {
+                ReminderSettings.DEFAULT_HOUR
+            }
+        val minute =
+            try {
+                preferences
+                    .getInt(KEY_MINUTE, ReminderSettings.DEFAULT_MINUTE)
+                    .takeIf { it in 0..59 }
+                    ?: ReminderSettings.DEFAULT_MINUTE
+            } catch (_: ClassCastException) {
+                ReminderSettings.DEFAULT_MINUTE
+            }
         return ReminderSettings(
             enabled = enabled,
             hour = hour,

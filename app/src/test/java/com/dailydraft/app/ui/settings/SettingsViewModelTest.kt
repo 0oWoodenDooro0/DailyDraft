@@ -23,10 +23,6 @@ import com.dailydraft.app.domain.repository.ModelSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.ReviewAiClient
-import java.io.IOException
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -44,10 +40,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
-
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var apiKeyStore: FakeApiKeyStore
     private lateinit var modelSettingsRepository: FakeModelSettingsRepository
@@ -76,35 +75,39 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createBackupCoordinator() = LocalBackupCoordinator(
-        localBackupStore = backupStore,
-        modelSettingsRepository = modelSettingsRepository,
-        reminderSettingsRepository = reminderSettingsRepository,
-        dailyReminderScheduler = reminderScheduler,
-        degradedEventLogger = DegradedEventLogger { _, _ -> },
-        clock = fixedClock,
-        zoneId = zoneId,
-    )
+    private fun createBackupCoordinator() =
+        LocalBackupCoordinator(
+            localBackupStore = backupStore,
+            modelSettingsRepository = modelSettingsRepository,
+            reminderSettingsRepository = reminderSettingsRepository,
+            dailyReminderScheduler = reminderScheduler,
+            degradedEventLogger = DegradedEventLogger { _, _ -> },
+            clock = fixedClock,
+            zoneId = zoneId,
+        )
 
-    private fun createViewModel() = SettingsViewModel(
-        apiKeyStore = apiKeyStore,
-        modelSettingsRepository = modelSettingsRepository,
-        reviewAiClient = aiClient,
-        reminderSettingsRepository = reminderSettingsRepository,
-        dailyReminderScheduler = reminderScheduler,
-        localBackupCoordinator = createBackupCoordinator(),
-        backupDocumentIo = documentIo,
-    )
+    private fun createViewModel() =
+        SettingsViewModel(
+            apiKeyStore = apiKeyStore,
+            modelSettingsRepository = modelSettingsRepository,
+            reviewAiClient = aiClient,
+            reminderSettingsRepository = reminderSettingsRepository,
+            dailyReminderScheduler = reminderScheduler,
+            localBackupCoordinator = createBackupCoordinator(),
+            backupDocumentIo = documentIo,
+        )
 
     @Test
     fun loadsSavedKeyStatusWithoutEchoingRawKeyAndLoadsModelIds() {
         apiKeyStore = FakeApiKeyStore("AIzaSyExistingSavedKey")
-        modelSettingsRepository = FakeModelSettingsRepository(
-            ReviewSettings(standardModelId = "custom-std", deeperModelId = "custom-deep"),
-        )
-        reminderSettingsRepository = FakeReminderSettingsRepository(
-            ReminderSettings(enabled = true, hour = 8, minute = 5),
-        )
+        modelSettingsRepository =
+            FakeModelSettingsRepository(
+                ReviewSettings(standardModelId = "custom-std", deeperModelId = "custom-deep"),
+            )
+        reminderSettingsRepository =
+            FakeReminderSettingsRepository(
+                ReminderSettings(enabled = true, hour = 8, minute = 5),
+            )
 
         val viewModel = createViewModel()
 
@@ -131,7 +134,12 @@ class SettingsViewModelTest {
         assertEquals("", state.apiKeyInput)
         assertEquals("AIzaSyNewKey123", apiKeyStore.getApiKey())
         assertEquals(FeedbackTone.SUCCESS, state.apiKeyFeedback?.tone)
-        assertFalse(state.apiKeyFeedback?.message.orEmpty().contains("AIzaSyNewKey123"))
+        assertFalse(
+            state.apiKeyFeedback
+                ?.message
+                .orEmpty()
+                .contains("AIzaSyNewKey123"),
+        )
     }
 
     @Test
@@ -148,22 +156,23 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun clearApiKeyRemovesStoredKeyAndResetsConnectionFeedback() = runTest {
-        apiKeyStore = FakeApiKeyStore("AIzaSySavedKey")
-        val viewModel = createViewModel()
+    fun clearApiKeyRemovesStoredKeyAndResetsConnectionFeedback() =
+        runTest {
+            apiKeyStore = FakeApiKeyStore("AIzaSySavedKey")
+            val viewModel = createViewModel()
 
-        viewModel.onTestConnection()
-        advanceUntilIdle()
-        assertNotNull(viewModel.uiState.value.connectionTestFeedback)
+            viewModel.onTestConnection()
+            advanceUntilIdle()
+            assertNotNull(viewModel.uiState.value.connectionTestFeedback)
 
-        viewModel.onClearApiKey()
+            viewModel.onClearApiKey()
 
-        val state = viewModel.uiState.value
-        assertFalse(state.hasSavedApiKey)
-        assertNull(apiKeyStore.getApiKey())
-        assertNull(state.connectionTestFeedback)
-        assertEquals(FeedbackTone.SUCCESS, state.apiKeyFeedback?.tone)
-    }
+            val state = viewModel.uiState.value
+            assertFalse(state.hasSavedApiKey)
+            assertNull(apiKeyStore.getApiKey())
+            assertNull(state.connectionTestFeedback)
+            assertEquals(FeedbackTone.SUCCESS, state.apiKeyFeedback?.tone)
+        }
 
     @Test
     fun savesValidModelOverridesRejectsBlankAndResetsDefaults() {
@@ -171,7 +180,11 @@ class SettingsViewModelTest {
 
         viewModel.onStandardModelIdChanged("  ")
         viewModel.onSaveModels()
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.modelFeedback?.tone)
+        assertEquals(
+            FeedbackTone.ERROR,
+            viewModel.uiState.value.modelFeedback
+                ?.tone,
+        )
         assertEquals(ReviewSettings(), modelSettingsRepository.getSettings())
 
         viewModel.onStandardModelIdChanged("  gemini-alt-lite  ")
@@ -179,7 +192,11 @@ class SettingsViewModelTest {
         viewModel.onSaveModels()
         assertEquals("gemini-alt-lite", viewModel.uiState.value.standardModelId)
         assertEquals("gemini-alt-flash", viewModel.uiState.value.deeperModelId)
-        assertEquals(FeedbackTone.SUCCESS, viewModel.uiState.value.modelFeedback?.tone)
+        assertEquals(
+            FeedbackTone.SUCCESS,
+            viewModel.uiState.value.modelFeedback
+                ?.tone,
+        )
 
         viewModel.onResetModelsToDefaults()
         assertEquals("gemini-3.5-flash-lite", viewModel.uiState.value.standardModelId)
@@ -188,68 +205,76 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun testConnectionVerifiesBothConfiguredModelsAndReportsLatencies() = runTest {
-        apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
-        val viewModel = createViewModel()
+    fun testConnectionVerifiesBothConfiguredModelsAndReportsLatencies() =
+        runTest {
+            apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
+            val viewModel = createViewModel()
 
-        viewModel.onTestConnection()
-        advanceUntilIdle()
+            viewModel.onTestConnection()
+            advanceUntilIdle()
 
-        assertEquals(
-            listOf(
-                "AIzaSyLiveKey" to "gemini-3.5-flash-lite",
-                "AIzaSyLiveKey" to "gemini-3-flash-preview",
-            ),
-            aiClient.calls,
-        )
-        val feedback = viewModel.uiState.value.connectionTestFeedback
-        assertEquals(FeedbackTone.SUCCESS, feedback?.tone)
-        assertTrue(feedback!!.message.contains("gemini-3.5-flash-lite"))
-        assertTrue(feedback.message.contains("gemini-3-flash-preview"))
-        assertFalse(feedback.message.contains("AIzaSyLiveKey"))
-    }
-
-    @Test
-    fun testConnectionPrefersUnsavedTypedKeyAndNeverLeaksItOnFailure() = runTest {
-        aiClient.nextResult = ConnectionTestResult.Failure(ReviewAiError.InvalidApiKey)
-        val viewModel = createViewModel()
-
-        viewModel.onApiKeyInputChanged("AIzaSyTypedUnsavedKey")
-        viewModel.onTestConnection()
-        advanceUntilIdle()
-
-        assertEquals(listOf("AIzaSyTypedUnsavedKey" to "gemini-3.5-flash-lite"), aiClient.calls)
-        val feedback = viewModel.uiState.value.connectionTestFeedback
-        assertEquals(FeedbackTone.ERROR, feedback?.tone)
-        assertFalse(feedback!!.message.contains("AIzaSyTypedUnsavedKey"))
-    }
+            assertEquals(
+                listOf(
+                    "AIzaSyLiveKey" to "gemini-3.5-flash-lite",
+                    "AIzaSyLiveKey" to "gemini-3-flash-preview",
+                ),
+                aiClient.calls,
+            )
+            val feedback = viewModel.uiState.value.connectionTestFeedback
+            assertEquals(FeedbackTone.SUCCESS, feedback?.tone)
+            assertTrue(feedback!!.message.contains("gemini-3.5-flash-lite"))
+            assertTrue(feedback.message.contains("gemini-3-flash-preview"))
+            assertFalse(feedback.message.contains("AIzaSyLiveKey"))
+        }
 
     @Test
-    fun testConnectionWithoutAnyKeyReportsErrorWithoutCallingClient() = runTest {
-        val viewModel = createViewModel()
+    fun testConnectionPrefersUnsavedTypedKeyAndNeverLeaksItOnFailure() =
+        runTest {
+            aiClient.nextResult = ConnectionTestResult.Failure(ReviewAiError.InvalidApiKey)
+            val viewModel = createViewModel()
 
-        viewModel.onTestConnection()
-        advanceUntilIdle()
+            viewModel.onApiKeyInputChanged("AIzaSyTypedUnsavedKey")
+            viewModel.onTestConnection()
+            advanceUntilIdle()
 
-        assertTrue(aiClient.calls.isEmpty())
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.connectionTestFeedback?.tone)
-    }
+            assertEquals(listOf("AIzaSyTypedUnsavedKey" to "gemini-3.5-flash-lite"), aiClient.calls)
+            val feedback = viewModel.uiState.value.connectionTestFeedback
+            assertEquals(FeedbackTone.ERROR, feedback?.tone)
+            assertFalse(feedback!!.message.contains("AIzaSyTypedUnsavedKey"))
+        }
 
     @Test
-    fun testConnectionChecksDeeperModelFailureClearly() = runTest {
-        apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
-        aiClient.resultsByModel["gemini-3-flash-preview"] =
-            ConnectionTestResult.Failure(ReviewAiError.InvalidModel("gemini-3-flash-preview"))
-        val viewModel = createViewModel()
+    fun testConnectionWithoutAnyKeyReportsErrorWithoutCallingClient() =
+        runTest {
+            val viewModel = createViewModel()
 
-        viewModel.onTestConnection()
-        advanceUntilIdle()
+            viewModel.onTestConnection()
+            advanceUntilIdle()
 
-        val feedback = viewModel.uiState.value.connectionTestFeedback
-        assertEquals(FeedbackTone.ERROR, feedback?.tone)
-        assertTrue(feedback!!.message.contains("Deeper"))
-        assertTrue(feedback.message.contains("gemini-3-flash-preview"))
-    }
+            assertTrue(aiClient.calls.isEmpty())
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.connectionTestFeedback
+                    ?.tone,
+            )
+        }
+
+    @Test
+    fun testConnectionChecksDeeperModelFailureClearly() =
+        runTest {
+            apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
+            aiClient.resultsByModel["gemini-3-flash-preview"] =
+                ConnectionTestResult.Failure(ReviewAiError.InvalidModel("gemini-3-flash-preview"))
+            val viewModel = createViewModel()
+
+            viewModel.onTestConnection()
+            advanceUntilIdle()
+
+            val feedback = viewModel.uiState.value.connectionTestFeedback
+            assertEquals(FeedbackTone.ERROR, feedback?.tone)
+            assertTrue(feedback!!.message.contains("Deeper"))
+            assertTrue(feedback.message.contains("gemini-3-flash-preview"))
+        }
 
     @Test
     fun togglingReminderOnAndOffPersistsAndUpdatesSchedule() {
@@ -258,13 +283,23 @@ class SettingsViewModelTest {
         viewModel.onReminderEnabledChanged(true)
         assertTrue(viewModel.uiState.value.reminderEnabled)
         assertFalse(viewModel.uiState.value.showReminderPermissionWarning)
-        assertEquals(ReminderSettings(enabled = true, hour = 21, minute = 0), reminderSettingsRepository.getReminderSettings())
+        assertEquals(
+            ReminderSettings(enabled = true, hour = 21, minute = 0),
+            reminderSettingsRepository.getReminderSettings(),
+        )
         assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), reminderScheduler.scheduledNext)
-        assertEquals(FeedbackTone.SUCCESS, viewModel.uiState.value.reminderFeedback?.tone)
+        assertEquals(
+            FeedbackTone.SUCCESS,
+            viewModel.uiState.value.reminderFeedback
+                ?.tone,
+        )
 
         viewModel.onReminderEnabledChanged(false)
         assertFalse(viewModel.uiState.value.reminderEnabled)
-        assertEquals(ReminderSettings(enabled = false, hour = 21, minute = 0), reminderSettingsRepository.getReminderSettings())
+        assertEquals(
+            ReminderSettings(enabled = false, hour = 21, minute = 0),
+            reminderSettingsRepository.getReminderSettings(),
+        )
         assertEquals(1, reminderScheduler.cancelCount)
     }
 
@@ -276,7 +311,10 @@ class SettingsViewModelTest {
         assertEquals(19, viewModel.uiState.value.reminderHour)
         assertEquals(45, viewModel.uiState.value.reminderMinute)
         assertEquals("19:45", viewModel.uiState.value.reminderTimeFormatted)
-        assertEquals(ReminderSettings(enabled = false, hour = 19, minute = 45), reminderSettingsRepository.getReminderSettings())
+        assertEquals(
+            ReminderSettings(enabled = false, hour = 19, minute = 45),
+            reminderSettingsRepository.getReminderSettings(),
+        )
         assertTrue(reminderScheduler.scheduledNext.isEmpty())
 
         viewModel.onReminderEnabledChanged(true)
@@ -293,20 +331,29 @@ class SettingsViewModelTest {
         val viewModel = createViewModel()
 
         viewModel.onReminderTimeChanged(hour = 25, minute = 0)
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.reminderFeedback?.tone)
+        assertEquals(
+            FeedbackTone.ERROR,
+            viewModel.uiState.value.reminderFeedback
+                ?.tone,
+        )
         assertEquals(ReminderSettings(), reminderSettingsRepository.getReminderSettings())
         assertTrue(reminderScheduler.scheduledNext.isEmpty())
 
         viewModel.onReminderTimeChanged(hour = 21, minute = 60)
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.reminderFeedback?.tone)
+        assertEquals(
+            FeedbackTone.ERROR,
+            viewModel.uiState.value.reminderFeedback
+                ?.tone,
+        )
         assertEquals(ReminderSettings(), reminderSettingsRepository.getReminderSettings())
     }
 
     @Test
     fun notificationPermissionDeniedKeepsReminderDisabledAndShowsWarning() {
-        reminderSettingsRepository = FakeReminderSettingsRepository(
-            ReminderSettings(enabled = true, hour = 21, minute = 0),
-        )
+        reminderSettingsRepository =
+            FakeReminderSettingsRepository(
+                ReminderSettings(enabled = true, hour = 21, minute = 0),
+            )
         val viewModel = createViewModel()
 
         viewModel.onReminderPermissionDenied()
@@ -322,114 +369,141 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun exportBackupWritesSecretFreeJsonAndReportsSuccess() = runTest {
-        apiKeyStore = FakeApiKeyStore("AIzaSySuperSecretSentinel")
-        val doc = LocalBackupValidatorTest.validDocument()
-        backupStore.snapshot = BackupDatabaseSnapshot(
-            doc.diaryEntries,
-            doc.reviews,
-            doc.vocabularyItems,
-            doc.vocabularyUsages,
-            doc.weeklyDigests,
-        )
-        val viewModel = createViewModel()
+    fun exportBackupWritesSecretFreeJsonAndReportsSuccess() =
+        runTest {
+            apiKeyStore = FakeApiKeyStore("AIzaSySuperSecretSentinel")
+            val doc = LocalBackupValidatorTest.validDocument()
+            backupStore.snapshot =
+                BackupDatabaseSnapshot(
+                    doc.diaryEntries,
+                    doc.reviews,
+                    doc.vocabularyItems,
+                    doc.vocabularyUsages,
+                    doc.weeklyDigests,
+                )
+            val viewModel = createViewModel()
 
-        viewModel.onExportBackup("content://backup.json")
-        advanceUntilIdle()
+            viewModel.onExportBackup("content://backup.json")
+            advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertFalse(state.isBackupBusy)
-        assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
-        val written = documentIo.written["content://backup.json"]
-        assertNotNull(written)
-        assertFalse(written!!.contains("AIzaSySuperSecretSentinel"))
-        assertFalse(written.contains("apiKey", ignoreCase = true))
-        assertEquals("dailydraft-backup-2026-12-29.json", viewModel.suggestedBackupFileName())
-    }
-
-    @Test
-    fun exportPlainTextDiaryWritesChronologicalTextAndHandlesIoFailure() = runTest {
-        backupStore.entries = listOf(
-            DiaryEntry(1L, "Evening study notes.", 3, ReviewStatus.DRAFT, null, fixedClock.millis(), fixedClock.millis()),
-        )
-        val viewModel = createViewModel()
-
-        viewModel.onExportPlainTextDiary("content://diary.txt")
-        advanceUntilIdle()
-
-        assertEquals(FeedbackTone.SUCCESS, viewModel.uiState.value.backupFeedback?.tone)
-        assertTrue(documentIo.written["content://diary.txt"].orEmpty().contains("Evening study notes."))
-        assertEquals("dailydraft-diary-2026-12-29.txt", viewModel.suggestedDiaryTextFileName())
-
-        documentIo.writeFailure = IOException("storage full")
-        viewModel.onExportPlainTextDiary("content://diary2.txt")
-        advanceUntilIdle()
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.backupFeedback?.tone)
-    }
+            val state = viewModel.uiState.value
+            assertFalse(state.isBackupBusy)
+            assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
+            val written = documentIo.written["content://backup.json"]
+            assertNotNull(written)
+            assertFalse(written!!.contains("AIzaSySuperSecretSentinel"))
+            assertFalse(written.contains("apiKey", ignoreCase = true))
+            assertEquals("dailydraft-backup-2026-12-29.json", viewModel.suggestedBackupFileName())
+        }
 
     @Test
-    fun restorePreviewCancelAndConfirmPreserveApiKeyAndSyncRestoredSettings() = runTest {
-        apiKeyStore = FakeApiKeyStore("AIzaSyKeepMyKey")
-        val doc = LocalBackupValidatorTest.validDocument().copy(
-            settings = BackupSettings("restored-std", "restored-deep", true, 18, 45),
-        )
-        documentIo.readable["content://valid.json"] = LocalBackupValidator.encode(doc)
-        val viewModel = createViewModel()
+    fun exportPlainTextDiaryWritesChronologicalTextAndHandlesIoFailure() =
+        runTest {
+            backupStore.entries =
+                listOf(
+                    DiaryEntry(
+                        1L,
+                        "Evening study notes.",
+                        3,
+                        ReviewStatus.DRAFT,
+                        null,
+                        fixedClock.millis(),
+                        fixedClock.millis(),
+                    ),
+                )
+            val viewModel = createViewModel()
 
-        // Selecting a valid file opens preview WITHOUT replacing DB yet
-        viewModel.onBackupFileSelectedForRestore("content://valid.json")
-        advanceUntilIdle()
+            viewModel.onExportPlainTextDiary("content://diary.txt")
+            advanceUntilIdle()
 
-        val preview = viewModel.uiState.value.pendingRestorePreview
-        assertNotNull(preview)
-        assertEquals(2, preview!!.summary.entryCount)
-        assertEquals(2, preview.summary.reviewCount)
-        assertEquals(1, preview.summary.vocabularyCount)
-        assertEquals(1, preview.summary.weeklyDigestCount)
-        assertEquals(0, backupStore.replaceCalls)
+            assertEquals(
+                FeedbackTone.SUCCESS,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+            assertTrue(documentIo.written["content://diary.txt"].orEmpty().contains("Evening study notes."))
+            assertEquals("dailydraft-diary-2026-12-29.txt", viewModel.suggestedDiaryTextFileName())
 
-        // Dismissing preview cancels without touching DB or API key
-        viewModel.onDismissRestorePreview()
-        assertNull(viewModel.uiState.value.pendingRestorePreview)
-        assertEquals(0, backupStore.replaceCalls)
-        assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
-
-        // Re-select and confirm restore
-        viewModel.onBackupFileSelectedForRestore("content://valid.json")
-        advanceUntilIdle()
-        viewModel.onConfirmRestore()
-        advanceUntilIdle()
-
-        val state = viewModel.uiState.value
-        assertNull(state.pendingRestorePreview)
-        assertEquals(1, backupStore.replaceCalls)
-        assertEquals("restored-std", state.standardModelId)
-        assertEquals("restored-deep", state.deeperModelId)
-        assertTrue(state.reminderEnabled)
-        assertEquals(18, state.reminderHour)
-        assertEquals(45, state.reminderMinute)
-        assertEquals("18:45", state.reminderTimeFormatted)
-        assertTrue(state.hasSavedApiKey)
-        assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
-        assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
-        assertEquals(
-            listOf(ReminderSettings(enabled = true, hour = 18, minute = 45)),
-            reminderScheduler.scheduledNext,
-        )
-    }
+            documentIo.writeFailure = IOException("storage full")
+            viewModel.onExportPlainTextDiary("content://diary2.txt")
+            advanceUntilIdle()
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+        }
 
     @Test
-    fun invalidBackupFileIsRejectedWithoutOpeningConfirmationOrMutatingDb() = runTest {
-        documentIo.readable["content://corrupt.json"] = "{corrupt"
-        val viewModel = createViewModel()
+    fun restorePreviewCancelAndConfirmPreserveApiKeyAndSyncRestoredSettings() =
+        runTest {
+            apiKeyStore = FakeApiKeyStore("AIzaSyKeepMyKey")
+            val doc =
+                LocalBackupValidatorTest.validDocument().copy(
+                    settings = BackupSettings("restored-std", "restored-deep", true, 18, 45),
+                )
+            documentIo.readable["content://valid.json"] = LocalBackupValidator.encode(doc)
+            val viewModel = createViewModel()
 
-        viewModel.onBackupFileSelectedForRestore("content://corrupt.json")
-        advanceUntilIdle()
+            // Selecting a valid file opens preview WITHOUT replacing DB yet
+            viewModel.onBackupFileSelectedForRestore("content://valid.json")
+            advanceUntilIdle()
 
-        assertNull(viewModel.uiState.value.pendingRestorePreview)
-        assertEquals(0, backupStore.replaceCalls)
-        assertEquals(FeedbackTone.ERROR, viewModel.uiState.value.backupFeedback?.tone)
-    }
+            val preview = viewModel.uiState.value.pendingRestorePreview
+            assertNotNull(preview)
+            assertEquals(2, preview!!.summary.entryCount)
+            assertEquals(2, preview.summary.reviewCount)
+            assertEquals(1, preview.summary.vocabularyCount)
+            assertEquals(1, preview.summary.weeklyDigestCount)
+            assertEquals(0, backupStore.replaceCalls)
+
+            // Dismissing preview cancels without touching DB or API key
+            viewModel.onDismissRestorePreview()
+            assertNull(viewModel.uiState.value.pendingRestorePreview)
+            assertEquals(0, backupStore.replaceCalls)
+            assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
+
+            // Re-select and confirm restore
+            viewModel.onBackupFileSelectedForRestore("content://valid.json")
+            advanceUntilIdle()
+            viewModel.onConfirmRestore()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.pendingRestorePreview)
+            assertEquals(1, backupStore.replaceCalls)
+            assertEquals("restored-std", state.standardModelId)
+            assertEquals("restored-deep", state.deeperModelId)
+            assertTrue(state.reminderEnabled)
+            assertEquals(18, state.reminderHour)
+            assertEquals(45, state.reminderMinute)
+            assertEquals("18:45", state.reminderTimeFormatted)
+            assertTrue(state.hasSavedApiKey)
+            assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
+            assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
+            assertEquals(
+                listOf(ReminderSettings(enabled = true, hour = 18, minute = 45)),
+                reminderScheduler.scheduledNext,
+            )
+        }
+
+    @Test
+    fun invalidBackupFileIsRejectedWithoutOpeningConfirmationOrMutatingDb() =
+        runTest {
+            documentIo.readable["content://corrupt.json"] = "{corrupt"
+            val viewModel = createViewModel()
+
+            viewModel.onBackupFileSelectedForRestore("content://corrupt.json")
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.pendingRestorePreview)
+            assertEquals(0, backupStore.replaceCalls)
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+        }
 
     private class FakeBackupStore : LocalBackupStore {
         var snapshot = BackupDatabaseSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
@@ -438,15 +512,17 @@ class SettingsViewModelTest {
         var replaceCalls = 0
 
         override suspend fun readSnapshot(): BackupDatabaseSnapshot = snapshot
+
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
-            snapshot = BackupDatabaseSnapshot(
-                document.diaryEntries,
-                document.reviews,
-                document.vocabularyItems,
-                document.vocabularyUsages,
-                document.weeklyDigests,
-            )
+            snapshot =
+                BackupDatabaseSnapshot(
+                    document.diaryEntries,
+                    document.reviews,
+                    document.vocabularyItems,
+                    document.vocabularyUsages,
+                    document.weeklyDigests,
+                )
         }
 
         override suspend fun readEntriesAndReviews(): Pair<List<DiaryEntry>, List<Review>> = entries to reviews
@@ -457,26 +533,35 @@ class SettingsViewModelTest {
         val readable = mutableMapOf<String, String>()
         var writeFailure: Throwable? = null
 
-        override suspend fun writeText(uriString: String, content: String): Result<Unit> {
+        override suspend fun writeText(
+            uriString: String,
+            content: String,
+        ): Result<Unit> {
             writeFailure?.let { return Result.failure(it) }
             written[uriString] = content
             return Result.success(Unit)
         }
 
         override suspend fun readText(uriString: String): Result<String> {
-            val text = readable[uriString]
-                ?: return Result.failure(IOException("Missing file"))
+            val text =
+                readable[uriString]
+                    ?: return Result.failure(IOException("Missing file"))
             return Result.success(text)
         }
     }
 
-    private class FakeApiKeyStore(initialKey: String?) : ApiKeyStore {
+    private class FakeApiKeyStore(
+        initialKey: String?,
+    ) : ApiKeyStore {
         private var key: String? = initialKey
         private val flow = MutableStateFlow(initialKey != null)
 
         override fun observeHasApiKey(): Flow<Boolean> = flow
+
         override fun hasApiKey(): Boolean = key != null
+
         override fun getApiKey(): String? = key
+
         override fun saveApiKey(rawKey: String): Result<Unit> {
             val trimmed = rawKey.trim()
             if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("API key cannot be blank."))
@@ -491,11 +576,19 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakeModelSettingsRepository(initial: ReviewSettings) : ModelSettingsRepository {
+    private class FakeModelSettingsRepository(
+        initial: ReviewSettings,
+    ) : ModelSettingsRepository {
         private val flow = MutableStateFlow(initial)
+
         override fun observeSettings(): Flow<ReviewSettings> = flow
+
         override fun getSettings(): ReviewSettings = flow.value
-        override fun saveSettings(standardModelId: String, deeperModelId: String): Result<ReviewSettings> {
+
+        override fun saveSettings(
+            standardModelId: String,
+            deeperModelId: String,
+        ): Result<ReviewSettings> {
             val std = standardModelId.trim()
             val deep = deeperModelId.trim()
             if (!ReviewSettings.isValidModelId(std) || !ReviewSettings.isValidModelId(deep)) {
@@ -513,10 +606,15 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakeReminderSettingsRepository(initial: ReminderSettings) : ReminderSettingsRepository {
+    private class FakeReminderSettingsRepository(
+        initial: ReminderSettings,
+    ) : ReminderSettingsRepository {
         private val flow = MutableStateFlow(initial)
+
         override fun observeReminderSettings(): Flow<ReminderSettings> = flow
+
         override fun getReminderSettings(): ReminderSettings = flow.value
+
         override fun saveReminderSettings(settings: ReminderSettings) {
             require(ReminderSettings.isValidTime(settings.hour, settings.minute)) {
                 "Reminder time out of range."
@@ -548,10 +646,15 @@ class SettingsViewModelTest {
         var nextResult: ConnectionTestResult? = null
         val resultsByModel = mutableMapOf<String, ConnectionTestResult>()
 
-        override suspend fun reviewEntry(textSnapshot: String, depth: ReviewDepth): ReviewAiResult =
-            ReviewAiResult.Failure(ReviewAiError.UnknownError(detail = "Unused"))
+        override suspend fun reviewEntry(
+            textSnapshot: String,
+            depth: ReviewDepth,
+        ): ReviewAiResult = ReviewAiResult.Failure(ReviewAiError.UnknownError(detail = "Unused"))
 
-        override suspend fun testConnection(apiKey: String, modelId: String): ConnectionTestResult {
+        override suspend fun testConnection(
+            apiKey: String,
+            modelId: String,
+        ): ConnectionTestResult {
             calls.add(apiKey to modelId)
             return resultsByModel[modelId]
                 ?: nextResult

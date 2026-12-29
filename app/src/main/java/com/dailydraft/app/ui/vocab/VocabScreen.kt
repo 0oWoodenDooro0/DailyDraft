@@ -120,15 +120,17 @@ fun VocabScreen(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 VocabFilter.entries.forEach { filter ->
@@ -144,19 +146,26 @@ fun VocabScreen(
             }
 
             when {
-                uiState.isLoading -> Unit
+                uiState.isLoading -> {
+                    Unit
+                }
+
                 uiState.allItems.isEmpty() -> {
                     EmptyVocabState(
                         title = "Your Vocabulary Bank is empty",
-                        message = "Save Vocabulary Upgrade suggestions from your AI reviews to track reuse across future diary entries.",
+                        message =
+                            "Save Vocabulary Upgrade suggestions from your AI reviews to track reuse " +
+                                "across future diary entries.",
                     )
                 }
+
                 uiState.filteredItems.isEmpty() -> {
                     EmptyVocabState(
                         title = "No ${uiState.selectedFilter.label.lowercase()} expressions",
                         message = "Switch filters above to view saved expressions in other mastery stages.",
                     )
                 }
+
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -190,14 +199,16 @@ private fun VocabularyItemCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -242,18 +253,20 @@ private fun VocabularyItemCard(
             }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MasteryStage.entries.forEach { stage ->
-                    val label = when (stage) {
-                        MasteryStage.NEW -> "New"
-                        MasteryStage.PRACTICING -> "Practicing"
-                        MasteryStage.MASTERED -> "Mastered"
-                    }
+                    val label =
+                        when (stage) {
+                            MasteryStage.NEW -> "New"
+                            MasteryStage.PRACTICING -> "Practicing"
+                            MasteryStage.MASTERED -> "Mastered"
+                        }
                     FilterChip(
                         selected = item.stage == stage,
                         onClick = { onUpdateStage(stage) },
@@ -289,21 +302,23 @@ private fun PracticeCountBadge(practiceCount: Int) {
     val label = if (practiceCount == 0) "Unused" else "${practiceCount}x"
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = if (practiceCount > 0) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
+        color =
+            if (practiceCount > 0) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
         modifier = Modifier.padding(horizontal = 6.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (practiceCount > 0) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            color =
+                if (practiceCount > 0) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
@@ -315,9 +330,10 @@ private fun EmptyVocabState(
     message: String,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -23,12 +23,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DigestModule {
-
     @Binds
     @Singleton
-    abstract fun bindWeeklyDigestRepository(
-        impl: RoomWeeklyDigestRepository,
-    ): WeeklyDigestRepository
+    abstract fun bindWeeklyDigestRepository(impl: RoomWeeklyDigestRepository): WeeklyDigestRepository
 
     companion object {
         @Provides
@@ -37,11 +34,12 @@ abstract class DigestModule {
             transport: GeminiRestTransport,
             apiKeyStore: ApiKeyStore,
             modelSettingsRepository: ModelSettingsRepository,
-        ): DigestAiClient = GeminiDigestClient(
-            transport = transport,
-            apiKeyStore = apiKeyStore,
-            modelSettingsRepository = modelSettingsRepository,
-        )
+        ): DigestAiClient =
+            GeminiDigestClient(
+                transport = transport,
+                apiKeyStore = apiKeyStore,
+                modelSettingsRepository = modelSettingsRepository,
+            )
 
         @Provides
         @Singleton
@@ -53,14 +51,15 @@ abstract class DigestModule {
             degradedEventLogger: DegradedEventLogger,
             clock: Clock,
             zoneId: ZoneId,
-        ): WeeklyDigestCoordinator = WeeklyDigestCoordinator(
-            journalRepository = journalRepository,
-            reviewRepository = reviewRepository,
-            weeklyDigestRepository = weeklyDigestRepository,
-            digestAiClient = digestAiClient,
-            degradedEventLogger = degradedEventLogger,
-            clock = clock,
-            zoneId = zoneId,
-        )
+        ): WeeklyDigestCoordinator =
+            WeeklyDigestCoordinator(
+                journalRepository = journalRepository,
+                reviewRepository = reviewRepository,
+                weeklyDigestRepository = weeklyDigestRepository,
+                digestAiClient = digestAiClient,
+                degradedEventLogger = degradedEventLogger,
+                clock = clock,
+                zoneId = zoneId,
+            )
     }
 }

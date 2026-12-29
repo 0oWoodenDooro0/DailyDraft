@@ -4,8 +4,9 @@ interface TransactionRunner {
     suspend fun <T> runInTransaction(block: suspend () -> T): T
 
     companion object {
-        val Direct: TransactionRunner = object : TransactionRunner {
-            override suspend fun <T> runInTransaction(block: suspend () -> T): T = block()
-        }
+        val Direct: TransactionRunner =
+            object : TransactionRunner {
+                override suspend fun <T> runInTransaction(block: suspend () -> T): T = block()
+            }
     }
 }

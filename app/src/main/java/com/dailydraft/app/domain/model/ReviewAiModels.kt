@@ -27,13 +27,14 @@ sealed class ReviewAiError(
     data class InvalidModel(
         val modelId: String,
     ) : ReviewAiError(
-        isTransient = false,
-        userMessage = if (modelId.isBlank()) {
-            "Model ID cannot be blank. Check your model settings."
-        } else {
-            "Model '$modelId' was not found or is invalid. Check your model settings."
-        },
-    )
+            isTransient = false,
+            userMessage =
+                if (modelId.isBlank()) {
+                    "Model ID cannot be blank. Check your model settings."
+                } else {
+                    "Model '$modelId' was not found or is invalid. Check your model settings."
+                },
+        )
 
     data object QuotaExceeded : ReviewAiError(
         isTransient = true,
@@ -58,30 +59,42 @@ sealed class ReviewAiError(
     data class MalformedResponse(
         val reason: String,
     ) : ReviewAiError(
-        isTransient = false,
-        userMessage = "Received an unexpected response format from Gemini: $reason",
-    )
+            isTransient = false,
+            userMessage = "Received an unexpected response format from Gemini: $reason",
+        )
 
     data class UnknownError(
         val httpCode: Int? = null,
         val detail: String = "Unexpected error",
         val transient: Boolean = false,
     ) : ReviewAiError(
-        isTransient = transient,
-        userMessage = if (httpCode != null) {
-            "Gemini request failed (HTTP $httpCode): $detail"
-        } else {
-            "Gemini request failed: $detail"
-        },
-    )
+            isTransient = transient,
+            userMessage =
+                if (httpCode != null) {
+                    "Gemini request failed (HTTP $httpCode): $detail"
+                } else {
+                    "Gemini request failed: $detail"
+                },
+        )
 }
 
 sealed interface ReviewAiResult {
-    data class Success(val payload: ReviewAiPayload) : ReviewAiResult
-    data class Failure(val error: ReviewAiError) : ReviewAiResult
+    data class Success(
+        val payload: ReviewAiPayload,
+    ) : ReviewAiResult
+
+    data class Failure(
+        val error: ReviewAiError,
+    ) : ReviewAiResult
 }
 
 sealed interface ConnectionTestResult {
-    data class Success(val modelId: String, val latencyMs: Long) : ConnectionTestResult
-    data class Failure(val error: ReviewAiError) : ConnectionTestResult
+    data class Success(
+        val modelId: String,
+        val latencyMs: Long,
+    ) : ConnectionTestResult
+
+    data class Failure(
+        val error: ReviewAiError,
+    ) : ConnectionTestResult
 }

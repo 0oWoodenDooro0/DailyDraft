@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalBackupValidatorTest {
-
     @Test
     fun acceptsValidCompleteDocumentAndComputesSummary() {
         val doc = validDocument()
@@ -33,22 +32,24 @@ class LocalBackupValidatorTest {
 
     @Test
     fun acceptsEmptyCollectionsWithValidSettings() {
-        val doc = LocalBackupDocument(
-            schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
-            exportedAtMillis = 1_000L,
-            diaryEntries = emptyList(),
-            reviews = emptyList(),
-            vocabularyItems = emptyList(),
-            vocabularyUsages = emptyList(),
-            weeklyDigests = emptyList(),
-            settings = BackupSettings(
-                standardModelId = "gemini-3.5-flash-lite",
-                deeperModelId = "gemini-3-flash-preview",
-                reminderEnabled = false,
-                reminderHour = 21,
-                reminderMinute = 0,
-            ),
-        )
+        val doc =
+            LocalBackupDocument(
+                schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
+                exportedAtMillis = 1_000L,
+                diaryEntries = emptyList(),
+                reviews = emptyList(),
+                vocabularyItems = emptyList(),
+                vocabularyUsages = emptyList(),
+                weeklyDigests = emptyList(),
+                settings =
+                    BackupSettings(
+                        standardModelId = "gemini-3.5-flash-lite",
+                        deeperModelId = "gemini-3-flash-preview",
+                        reminderEnabled = false,
+                        reminderHour = 21,
+                        reminderMinute = 0,
+                    ),
+            )
 
         val result = LocalBackupValidator.parseAndValidate(LocalBackupValidator.encode(doc))
 
@@ -62,15 +63,16 @@ class LocalBackupValidatorTest {
     @Test
     fun rejectsBlankMalformedTruncatedAndTrailingJson() {
         val encoded = LocalBackupValidator.encode(validDocument())
-        val invalidPayloads = listOf(
-            "",
-            "   \n\t ",
-            "{not-json",
-            encoded.dropLast(5),
-            "$encoded trailing",
-            "[]",
-            "{}",
-        )
+        val invalidPayloads =
+            listOf(
+                "",
+                "   \n\t ",
+                "{not-json",
+                encoded.dropLast(5),
+                "$encoded trailing",
+                "[]",
+                "{}",
+            )
         for (payload in invalidPayloads) {
             val result = LocalBackupValidator.parseAndValidate(payload)
             assertTrue("Expected invalid for payload='$payload', got $result", result is BackupParseResult.Invalid)
@@ -85,8 +87,10 @@ class LocalBackupValidatorTest {
         val v0 = validDocument().copy(schemaVersion = 0)
         assertTrue(LocalBackupValidator.validate(v0) is BackupValidationResult.Invalid)
 
-        val missingSchemaJson = LocalBackupValidator.encode(validDocument())
-            .replace(Regex(""""schemaVersion":\s*1,\s*"""), "")
+        val missingSchemaJson =
+            LocalBackupValidator
+                .encode(validDocument())
+                .replace(Regex(""""schemaVersion":\s*1,\s*"""), "")
         assertTrue(LocalBackupValidator.parseAndValidate(missingSchemaJson) is BackupParseResult.Invalid)
     }
 
@@ -102,7 +106,8 @@ class LocalBackupValidatorTest {
     @Test
     fun rejectsInvalidBandScores() {
         val base = validDocument()
-        val badBands = listOf(0.5, 0.0, -1.0, 9.5, 6.25, 6.3, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        val badBands =
+            listOf(0.5, 0.0, -1.0, 9.5, 6.25, 6.3, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
         for (bad in badBands) {
             assertInvalid(base.copy(reviews = listOf(base.reviews[0].copy(grammarBand = bad))))
             assertInvalid(base.copy(reviews = listOf(base.reviews[0].copy(lexicalBand = bad))))
@@ -136,9 +141,19 @@ class LocalBackupValidatorTest {
         // Duplicate review ID
         assertInvalid(base.copy(reviews = listOf(base.reviews[0], base.reviews[0])))
         // Duplicate vocab ID
-        assertInvalid(base.copy(vocabularyItems = listOf(base.vocabularyItems[0], base.vocabularyItems[0].copy(normalizedExpression = "other"))))
+        assertInvalid(
+            base.copy(
+                vocabularyItems =
+                    listOf(
+                        base.vocabularyItems[0],
+                        base.vocabularyItems[0].copy(normalizedExpression = "other"),
+                    ),
+            ),
+        )
         // Duplicate vocab normalizedExpression (SQLite unique index)
-        assertInvalid(base.copy(vocabularyItems = listOf(base.vocabularyItems[0], base.vocabularyItems[0].copy(id = 99L))))
+        assertInvalid(
+            base.copy(vocabularyItems = listOf(base.vocabularyItems[0], base.vocabularyItems[0].copy(id = 99L))),
+        )
         // Duplicate usage composite PK
         assertInvalid(base.copy(vocabularyUsages = listOf(base.vocabularyUsages[0], base.vocabularyUsages[0])))
         // Duplicate digest ID
@@ -154,9 +169,10 @@ class LocalBackupValidatorTest {
         assertInvalid(base.copy(weeklyDigests = listOf(base.weeklyDigests[0].copy(sourceCorrectionCount = -1))))
         assertInvalid(
             base.copy(
-                weeklyDigests = listOf(
-                    base.weeklyDigests[0].copy(windowStartMillis = 5_000L, windowEndMillis = 4_000L),
-                ),
+                weeklyDigests =
+                    listOf(
+                        base.weeklyDigests[0].copy(windowStartMillis = 5_000L, windowEndMillis = 4_000L),
+                    ),
             ),
         )
     }
@@ -177,9 +193,10 @@ class LocalBackupValidatorTest {
         // Vocab sourceReviewId belongs to a different entry than sourceEntryId
         assertInvalid(
             base.copy(
-                vocabularyItems = listOf(
-                    base.vocabularyItems[0].copy(sourceEntryId = 2L, sourceReviewId = 10L),
-                ),
+                vocabularyItems =
+                    listOf(
+                        base.vocabularyItems[0].copy(sourceEntryId = 2L, sourceReviewId = 10L),
+                    ),
             ),
         )
     }
@@ -195,56 +212,65 @@ class LocalBackupValidatorTest {
     @Test
     fun rejectsMalformedOrIncompleteMistakePatternsJson() {
         val base = validDocument()
-        val validPattern = MistakePattern(
-            title = "Articles",
-            category = "Articles",
-            occurrenceCount = 2,
-            summary = "Watch missing definite and indefinite articles.",
-            examples = listOf("buy book -> buy a book"),
-            practiceSentences = listOf(
-                PracticeSentence(
-                    prompt = "I bought book yesterday.",
-                    suggestedCorrection = "I bought a book yesterday.",
-                    focusNote = "Use 'a' before singular countable nouns.",
-                ),
-            ),
-        )
+        val validPattern =
+            MistakePattern(
+                title = "Articles",
+                category = "Articles",
+                occurrenceCount = 2,
+                summary = "Watch missing definite and indefinite articles.",
+                examples = listOf("buy book -> buy a book"),
+                practiceSentences =
+                    listOf(
+                        PracticeSentence(
+                            prompt = "I bought book yesterday.",
+                            suggestedCorrection = "I bought a book yesterday.",
+                            focusNote = "Use 'a' before singular countable nouns.",
+                        ),
+                    ),
+            )
         val json = Json { encodeDefaults = true }
-        val badPatternsPayloads = listOf(
-            """[{"title":"Articles","count":2}]""",
-            """[{"title":"Articles"}]""",
-            """["not-an-object"]""",
-            json.encodeToString(listOf(validPattern.copy(title = "  "))),
-            json.encodeToString(listOf(validPattern.copy(category = ""))),
-            json.encodeToString(listOf(validPattern.copy(summary = "\n\t"))),
-            json.encodeToString(listOf(validPattern.copy(occurrenceCount = 0))),
-            json.encodeToString(listOf(validPattern.copy(occurrenceCount = -3))),
-            json.encodeToString(
-                listOf(
-                    validPattern.copy(
-                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(prompt = " ")),
+        val badPatternsPayloads =
+            listOf(
+                """[{"title":"Articles","count":2}]""",
+                """[{"title":"Articles"}]""",
+                """["not-an-object"]""",
+                json.encodeToString(listOf(validPattern.copy(title = "  "))),
+                json.encodeToString(listOf(validPattern.copy(category = ""))),
+                json.encodeToString(listOf(validPattern.copy(summary = "\n\t"))),
+                json.encodeToString(listOf(validPattern.copy(occurrenceCount = 0))),
+                json.encodeToString(listOf(validPattern.copy(occurrenceCount = -3))),
+                json.encodeToString(
+                    listOf(
+                        validPattern.copy(
+                            practiceSentences = listOf(validPattern.practiceSentences.first().copy(prompt = " ")),
+                        ),
                     ),
                 ),
-            ),
-            json.encodeToString(
-                listOf(
-                    validPattern.copy(
-                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(suggestedCorrection = "")),
+                json.encodeToString(
+                    listOf(
+                        validPattern.copy(
+                            practiceSentences =
+                                listOf(
+                                    validPattern.practiceSentences.first().copy(suggestedCorrection = ""),
+                                ),
+                        ),
                     ),
                 ),
-            ),
-            json.encodeToString(
-                listOf(
-                    validPattern.copy(
-                        practiceSentences = listOf(validPattern.practiceSentences.first().copy(focusNote = "   ")),
+                json.encodeToString(
+                    listOf(
+                        validPattern.copy(
+                            practiceSentences = listOf(validPattern.practiceSentences.first().copy(focusNote = "   ")),
+                        ),
                     ),
                 ),
-            ),
-        )
+            )
         for (payload in badPatternsPayloads) {
             val mutated = base.copy(weeklyDigests = listOf(base.weeklyDigests[0].copy(patternsJson = payload)))
             val result = LocalBackupValidator.validate(mutated)
-            assertTrue("Expected invalid for patternsJson=$payload, got $result", result is BackupValidationResult.Invalid)
+            assertTrue(
+                "Expected invalid for patternsJson=$payload, got $result",
+                result is BackupValidationResult.Invalid,
+            )
         }
     }
 
@@ -254,118 +280,127 @@ class LocalBackupValidatorTest {
     }
 
     companion object {
-        fun validDocument() = LocalBackupDocument(
-            schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
-            exportedAtMillis = 1_735_000_000_000L,
-            diaryEntries = listOf(
-                BackupDiaryEntry(
-                    id = 1L,
-                    body = "Today I walked by the river and felt peaceful.",
-                    wordCount = 9,
-                    reviewStatus = "REVIEWED",
-                    pendingReviewDepth = null,
-                    createdAt = 1_734_900_000_000L,
-                    updatedAt = 1_734_900_100_000L,
-                ),
-                BackupDiaryEntry(
-                    id = 2L,
-                    body = "I plan to practice concise writing tomorrow.",
-                    wordCount = 7,
-                    reviewStatus = "REVIEWED",
-                    pendingReviewDepth = null,
-                    createdAt = 1_734_986_400_000L,
-                    updatedAt = 1_734_986_500_000L,
-                ),
-            ),
-            reviews = listOf(
-                BackupReview(
-                    id = 10L,
-                    entryId = 1L,
-                    reviewedTextSnapshot = "Today I walked by the river and felt peaceful.",
-                    depth = "STANDARD",
-                    modelId = "gemini-3.5-flash-lite",
-                    grammarBand = 6.5,
-                    lexicalBand = 7.0,
-                    correctionsJson = "[]",
-                    vocabularyUpgradesJson = "[]",
-                    naturalRewrite = "Today I strolled along the river and felt completely at ease.",
-                    dailyFocus = "Use varied verbs of movement.",
-                    createdAt = 1_734_900_200_000L,
-                ),
-                BackupReview(
-                    id = 11L,
-                    entryId = 2L,
-                    reviewedTextSnapshot = "I plan to practice concise writing tomorrow.",
-                    depth = "DEEPER",
-                    modelId = "gemini-3-flash-preview",
-                    grammarBand = 7.0,
-                    lexicalBand = 7.5,
-                    correctionsJson = "[]",
-                    vocabularyUpgradesJson = "[]",
-                    naturalRewrite = "Tomorrow I aim to write more concisely.",
-                    dailyFocus = "Trim filler words.",
-                    createdAt = 1_734_986_600_000L,
-                ),
-            ),
-            vocabularyItems = listOf(
-                BackupVocabularyItem(
-                    id = 20L,
-                    expression = "completely at ease",
-                    normalizedExpression = "completely at ease",
-                    explanation = "Relaxed and comfortable.",
-                    exampleSentence = "She felt completely at ease during the interview.",
-                    sourceEntryId = 1L,
-                    sourceReviewId = 10L,
-                    stage = "PRACTICING",
-                    practiceCount = 1,
-                    lastPracticedAt = 1_734_986_400_000L,
-                    createdAt = 1_734_900_300_000L,
-                ),
-            ),
-            vocabularyUsages = listOf(
-                BackupVocabularyUsage(
-                    vocabItemId = 20L,
-                    entryId = 2L,
-                    detectedAt = 1_734_986_600_000L,
-                ),
-            ),
-            weeklyDigests = listOf(
-                BackupWeeklyDigest(
-                    id = 30L,
-                    windowStartMillis = 1_734_400_000_000L,
-                    windowEndMillis = 1_735_000_000_000L,
-                    sourceEntryCount = 2,
-                    sourceCorrectionCount = 3,
-                    isAiGenerated = true,
-                    modelId = "gemini-3.5-flash-lite",
-                    patternsJson = Json { encodeDefaults = true }.encodeToString(
-                        listOf(
-                            MistakePattern(
-                                title = "Articles",
-                                category = "Articles",
-                                occurrenceCount = 2,
-                                summary = "Missing articles before singular nouns.",
-                                examples = listOf("buy book -> buy a book"),
-                                practiceSentences = listOf(
-                                    PracticeSentence(
-                                        prompt = "I read book yesterday.",
-                                        suggestedCorrection = "I read a book yesterday.",
-                                        focusNote = "Add indefinite article 'a'.",
-                                    ),
-                                ),
-                            ),
+        fun validDocument() =
+            LocalBackupDocument(
+                schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
+                exportedAtMillis = 1_735_000_000_000L,
+                diaryEntries =
+                    listOf(
+                        BackupDiaryEntry(
+                            id = 1L,
+                            body = "Today I walked by the river and felt peaceful.",
+                            wordCount = 9,
+                            reviewStatus = "REVIEWED",
+                            pendingReviewDepth = null,
+                            createdAt = 1_734_900_000_000L,
+                            updatedAt = 1_734_900_100_000L,
+                        ),
+                        BackupDiaryEntry(
+                            id = 2L,
+                            body = "I plan to practice concise writing tomorrow.",
+                            wordCount = 7,
+                            reviewStatus = "REVIEWED",
+                            pendingReviewDepth = null,
+                            createdAt = 1_734_986_400_000L,
+                            updatedAt = 1_734_986_500_000L,
                         ),
                     ),
-                    createdAt = 1_735_000_000_000L,
-                ),
-            ),
-            settings = BackupSettings(
-                standardModelId = "gemini-3.5-flash-lite",
-                deeperModelId = "gemini-3-flash-preview",
-                reminderEnabled = true,
-                reminderHour = 21,
-                reminderMinute = 30,
-            ),
-        )
+                reviews =
+                    listOf(
+                        BackupReview(
+                            id = 10L,
+                            entryId = 1L,
+                            reviewedTextSnapshot = "Today I walked by the river and felt peaceful.",
+                            depth = "STANDARD",
+                            modelId = "gemini-3.5-flash-lite",
+                            grammarBand = 6.5,
+                            lexicalBand = 7.0,
+                            correctionsJson = "[]",
+                            vocabularyUpgradesJson = "[]",
+                            naturalRewrite = "Today I strolled along the river and felt completely at ease.",
+                            dailyFocus = "Use varied verbs of movement.",
+                            createdAt = 1_734_900_200_000L,
+                        ),
+                        BackupReview(
+                            id = 11L,
+                            entryId = 2L,
+                            reviewedTextSnapshot = "I plan to practice concise writing tomorrow.",
+                            depth = "DEEPER",
+                            modelId = "gemini-3-flash-preview",
+                            grammarBand = 7.0,
+                            lexicalBand = 7.5,
+                            correctionsJson = "[]",
+                            vocabularyUpgradesJson = "[]",
+                            naturalRewrite = "Tomorrow I aim to write more concisely.",
+                            dailyFocus = "Trim filler words.",
+                            createdAt = 1_734_986_600_000L,
+                        ),
+                    ),
+                vocabularyItems =
+                    listOf(
+                        BackupVocabularyItem(
+                            id = 20L,
+                            expression = "completely at ease",
+                            normalizedExpression = "completely at ease",
+                            explanation = "Relaxed and comfortable.",
+                            exampleSentence = "She felt completely at ease during the interview.",
+                            sourceEntryId = 1L,
+                            sourceReviewId = 10L,
+                            stage = "PRACTICING",
+                            practiceCount = 1,
+                            lastPracticedAt = 1_734_986_400_000L,
+                            createdAt = 1_734_900_300_000L,
+                        ),
+                    ),
+                vocabularyUsages =
+                    listOf(
+                        BackupVocabularyUsage(
+                            vocabItemId = 20L,
+                            entryId = 2L,
+                            detectedAt = 1_734_986_600_000L,
+                        ),
+                    ),
+                weeklyDigests =
+                    listOf(
+                        BackupWeeklyDigest(
+                            id = 30L,
+                            windowStartMillis = 1_734_400_000_000L,
+                            windowEndMillis = 1_735_000_000_000L,
+                            sourceEntryCount = 2,
+                            sourceCorrectionCount = 3,
+                            isAiGenerated = true,
+                            modelId = "gemini-3.5-flash-lite",
+                            patternsJson =
+                                Json { encodeDefaults = true }.encodeToString(
+                                    listOf(
+                                        MistakePattern(
+                                            title = "Articles",
+                                            category = "Articles",
+                                            occurrenceCount = 2,
+                                            summary = "Missing articles before singular nouns.",
+                                            examples = listOf("buy book -> buy a book"),
+                                            practiceSentences =
+                                                listOf(
+                                                    PracticeSentence(
+                                                        prompt = "I read book yesterday.",
+                                                        suggestedCorrection = "I read a book yesterday.",
+                                                        focusNote = "Add indefinite article 'a'.",
+                                                    ),
+                                                ),
+                                        ),
+                                    ),
+                                ),
+                            createdAt = 1_735_000_000_000L,
+                        ),
+                    ),
+                settings =
+                    BackupSettings(
+                        standardModelId = "gemini-3.5-flash-lite",
+                        deeperModelId = "gemini-3-flash-preview",
+                        reminderEnabled = true,
+                        reminderHour = 21,
+                        reminderMinute = 30,
+                    ),
+            )
     }
 }

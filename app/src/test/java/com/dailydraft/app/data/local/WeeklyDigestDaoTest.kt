@@ -18,16 +18,17 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class WeeklyDigestDaoTest {
-
     private lateinit var database: DailyDraftDatabase
     private lateinit var dao: WeeklyDigestDao
 
     @Before
     fun setUp() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        database = Room.inMemoryDatabaseBuilder(context, DailyDraftDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        database =
+            Room
+                .inMemoryDatabaseBuilder(context, DailyDraftDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
         dao = database.weeklyDigestDao()
     }
 
@@ -37,61 +38,64 @@ class WeeklyDigestDaoTest {
     }
 
     @Test
-    fun emptyTableReturnsNullLatestAndEmptyLists() = runTest {
-        assertNull(dao.getLatestDigest())
-        assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.getAllDigests())
-        assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.observeAllDigests().first())
-    }
+    fun emptyTableReturnsNullLatestAndEmptyLists() =
+        runTest {
+            assertNull(dao.getLatestDigest())
+            assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.getAllDigests())
+            assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.observeAllDigests().first())
+        }
 
     @Test
-    fun ordersByCreatedAtDescThenIdDescAndSupportsReplaceAndDeleteAll() = runTest {
-        val oldestId = dao.insertDigest(digest(createdAt = 1_000L, isAi = false, modelId = null))
-        val tieFirstId = dao.insertDigest(digest(createdAt = 2_000L, isAi = true, modelId = "model-a"))
-        val tieSecondId = dao.insertDigest(digest(createdAt = 2_000L, isAi = true, modelId = "model-b"))
+    fun ordersByCreatedAtDescThenIdDescAndSupportsReplaceAndDeleteAll() =
+        runTest {
+            val oldestId = dao.insertDigest(digest(createdAt = 1_000L, isAi = false, modelId = null))
+            val tieFirstId = dao.insertDigest(digest(createdAt = 2_000L, isAi = true, modelId = "model-a"))
+            val tieSecondId = dao.insertDigest(digest(createdAt = 2_000L, isAi = true, modelId = "model-b"))
 
-        val expectedOrder = listOf(tieSecondId, tieFirstId, oldestId)
-        assertEquals(expectedOrder, dao.getAllDigests().map { it.id })
-        assertEquals(expectedOrder, dao.observeAllDigests().first().map { it.id })
-        assertEquals(tieSecondId, dao.getLatestDigest()?.id)
+            val expectedOrder = listOf(tieSecondId, tieFirstId, oldestId)
+            assertEquals(expectedOrder, dao.getAllDigests().map { it.id })
+            assertEquals(expectedOrder, dao.observeAllDigests().first().map { it.id })
+            assertEquals(tieSecondId, dao.getLatestDigest()?.id)
 
-        // Replace existing row via REPLACE conflict strategy.
-        dao.insertDigest(
-            digest(
-                id = tieFirstId,
-                createdAt = 3_000L,
-                isAi = true,
-                modelId = "model-updated",
-                sourceCorrectionCount = 99,
-            ),
-        )
-        assertEquals(tieFirstId, dao.getLatestDigest()?.id)
-        assertEquals("model-updated", dao.getLatestDigest()?.modelId)
-        assertEquals(99, dao.getLatestDigest()?.sourceCorrectionCount)
+            // Replace existing row via REPLACE conflict strategy.
+            dao.insertDigest(
+                digest(
+                    id = tieFirstId,
+                    createdAt = 3_000L,
+                    isAi = true,
+                    modelId = "model-updated",
+                    sourceCorrectionCount = 99,
+                ),
+            )
+            assertEquals(tieFirstId, dao.getLatestDigest()?.id)
+            assertEquals("model-updated", dao.getLatestDigest()?.modelId)
+            assertEquals(99, dao.getLatestDigest()?.sourceCorrectionCount)
 
-        // Bulk insert replaces/inserts.
-        dao.insertDigests(
-            listOf(
-                digest(id = 100L, createdAt = 4_000L, isAi = false, modelId = null),
-                digest(id = 101L, createdAt = 5_000L, isAi = true, modelId = "model-c"),
-            ),
-        )
-        assertEquals(5, dao.getAllDigests().size)
-        assertEquals(101L, dao.getLatestDigest()?.id)
+            // Bulk insert replaces/inserts.
+            dao.insertDigests(
+                listOf(
+                    digest(id = 100L, createdAt = 4_000L, isAi = false, modelId = null),
+                    digest(id = 101L, createdAt = 5_000L, isAi = true, modelId = "model-c"),
+                ),
+            )
+            assertEquals(5, dao.getAllDigests().size)
+            assertEquals(101L, dao.getLatestDigest()?.id)
 
-        dao.deleteAllDigests()
-        assertNull(dao.getLatestDigest())
-        assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.getAllDigests())
-    }
+            dao.deleteAllDigests()
+            assertNull(dao.getLatestDigest())
+            assertEquals(emptyList<WeeklyMistakeDigestEntity>(), dao.getAllDigests())
+        }
 
     @Test(expected = SQLiteConstraintException::class)
-    fun insertDigestsAbortsOnDuplicateId() = runTest {
-        dao.insertDigests(
-            listOf(digest(id = 200L, createdAt = 1_000L, isAi = false, modelId = null)),
-        )
-        dao.insertDigests(
-            listOf(digest(id = 200L, createdAt = 2_000L, isAi = true, modelId = "model-dup")),
-        )
-    }
+    fun insertDigestsAbortsOnDuplicateId() =
+        runTest {
+            dao.insertDigests(
+                listOf(digest(id = 200L, createdAt = 1_000L, isAi = false, modelId = null)),
+            )
+            dao.insertDigests(
+                listOf(digest(id = 200L, createdAt = 2_000L, isAi = true, modelId = "model-dup")),
+            )
+        }
 
     private fun digest(
         id: Long = 0L,

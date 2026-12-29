@@ -41,138 +41,146 @@ import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 class DailyReminderWorkerTest {
-
     private lateinit var context: Context
     private lateinit var settingsRepository: FakeReminderSettingsRepository
     private lateinit var journalRepository: FakeJournalRepository
     private lateinit var notifier: RecordingNotifier
     private lateinit var scheduler: RecordingReminderScheduler
     private val taipeiZone = ZoneId.of("Asia/Taipei")
-    private val fixedClock = Clock.fixed(
-        Instant.parse("2026-12-29T13:00:00Z"), // 2026-12-29 21:00 Asia/Taipei
-        taipeiZone,
-    )
+    private val fixedClock =
+        Clock.fixed(
+            Instant.parse("2026-12-29T13:00:00Z"), // 2026-12-29 21:00 Asia/Taipei
+            taipeiZone,
+        )
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        settingsRepository = FakeReminderSettingsRepository(
-            ReminderSettings(enabled = true, hour = 21, minute = 0),
-        )
+        settingsRepository =
+            FakeReminderSettingsRepository(
+                ReminderSettings(enabled = true, hour = 21, minute = 0),
+            )
         journalRepository = FakeJournalRepository()
         notifier = RecordingNotifier()
         scheduler = RecordingReminderScheduler()
     }
 
     private fun buildWorker(clock: Clock = fixedClock): DailyReminderWorker {
-        val factory = object : WorkerFactory() {
-            override fun createWorker(
-                appContext: Context,
-                workerClassName: String,
-                workerParameters: WorkerParameters,
-            ): ListenableWorker = DailyReminderWorker(
-                appContext = appContext,
-                workerParams = workerParameters,
-                reminderSettingsRepository = settingsRepository,
-                journalRepository = journalRepository,
-                notifier = notifier,
-                scheduler = scheduler,
-                clock = clock,
-            )
-        }
+        val factory =
+            object : WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ): ListenableWorker =
+                    DailyReminderWorker(
+                        appContext = appContext,
+                        workerParams = workerParameters,
+                        reminderSettingsRepository = settingsRepository,
+                        journalRepository = journalRepository,
+                        notifier = notifier,
+                        scheduler = scheduler,
+                        clock = clock,
+                    )
+            }
         return TestListenableWorkerBuilder<DailyReminderWorker>(context)
             .setWorkerFactory(factory)
             .build()
     }
 
     @Test
-    fun disabledReminderSkipsNotificationAndDoesNotReschedule() = runTest {
-        settingsRepository.saveReminderSettings(ReminderSettings(enabled = false, hour = 21, minute = 0))
+    fun disabledReminderSkipsNotificationAndDoesNotReschedule() =
+        runTest {
+            settingsRepository.saveReminderSettings(ReminderSettings(enabled = false, hour = 21, minute = 0))
 
-        val result = buildWorker().doWork()
+            val result = buildWorker().doWork()
 
-        assertEquals(ListenableWorker.Result.success(), result)
-        assertEquals(0, notifier.shownCount)
-        assertTrue(scheduler.scheduledTomorrow.isEmpty())
-    }
-
-    @Test
-    fun enabledWithNoEntryTodayNotifiesAndSchedulesTomorrow() = runTest {
-        // Entry from yesterday in Asia/Taipei (2026-12-28 23:00 Asia/Taipei = 2026-12-28T15:00:00Z)
-        journalRepository.setEntries(
-            listOf(
-                entryAt(
-                    id = 1L,
-                    createdAt = Instant.parse("2026-12-28T15:00:00Z").toEpochMilli(),
-                    status = ReviewStatus.REVIEWED,
-                ),
-            ),
-        )
-
-        val result = buildWorker().doWork()
-
-        assertEquals(ListenableWorker.Result.success(), result)
-        assertEquals(1, notifier.shownCount)
-        assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
-    }
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(0, notifier.shownCount)
+            assertTrue(scheduler.scheduledTomorrow.isEmpty())
+        }
 
     @Test
-    fun enabledWithDraftEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() = runTest {
-        journalRepository.setEntries(
-            listOf(
-                entryAt(
-                    id = 1L,
-                    createdAt = Instant.parse("2026-12-29T01:00:00Z").toEpochMilli(), // 09:00 Asia/Taipei
-                    status = ReviewStatus.DRAFT,
+    fun enabledWithNoEntryTodayNotifiesAndSchedulesTomorrow() =
+        runTest {
+            // Entry from yesterday in Asia/Taipei (2026-12-28 23:00 Asia/Taipei = 2026-12-28T15:00:00Z)
+            journalRepository.setEntries(
+                listOf(
+                    entryAt(
+                        id = 1L,
+                        createdAt = Instant.parse("2026-12-28T15:00:00Z").toEpochMilli(),
+                        status = ReviewStatus.REVIEWED,
+                    ),
                 ),
-            ),
-        )
+            )
 
-        val result = buildWorker().doWork()
+            val result = buildWorker().doWork()
 
-        assertEquals(ListenableWorker.Result.success(), result)
-        assertEquals(0, notifier.shownCount)
-        assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
-    }
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(1, notifier.shownCount)
+            assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
+        }
 
     @Test
-    fun enabledWithReviewedEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() = runTest {
-        journalRepository.setEntries(
-            listOf(
-                entryAt(
-                    id = 2L,
-                    createdAt = Instant.parse("2026-12-29T08:00:00Z").toEpochMilli(), // 16:00 Asia/Taipei
-                    status = ReviewStatus.REVIEWED,
+    fun enabledWithDraftEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() =
+        runTest {
+            journalRepository.setEntries(
+                listOf(
+                    entryAt(
+                        id = 1L,
+                        createdAt = Instant.parse("2026-12-29T01:00:00Z").toEpochMilli(), // 09:00 Asia/Taipei
+                        status = ReviewStatus.DRAFT,
+                    ),
                 ),
-            ),
-        )
+            )
 
-        val result = buildWorker().doWork()
+            val result = buildWorker().doWork()
 
-        assertEquals(ListenableWorker.Result.success(), result)
-        assertEquals(0, notifier.shownCount)
-        assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
-    }
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(0, notifier.shownCount)
+            assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
+        }
 
     @Test
-    fun usesLocalTimezoneDayBoundaryForSmartSkip() = runTest {
-        // 2026-12-28T16:30:00Z is 2026-12-29 00:30 in Asia/Taipei (today locally, yesterday in UTC)
-        journalRepository.setEntries(
-            listOf(
-                entryAt(
-                    id = 3L,
-                    createdAt = Instant.parse("2026-12-28T16:30:00Z").toEpochMilli(),
-                    status = ReviewStatus.PENDING_REVIEW,
+    fun enabledWithReviewedEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() =
+        runTest {
+            journalRepository.setEntries(
+                listOf(
+                    entryAt(
+                        id = 2L,
+                        createdAt = Instant.parse("2026-12-29T08:00:00Z").toEpochMilli(), // 16:00 Asia/Taipei
+                        status = ReviewStatus.REVIEWED,
+                    ),
                 ),
-            ),
-        )
+            )
 
-        val result = buildWorker().doWork()
+            val result = buildWorker().doWork()
 
-        assertEquals(ListenableWorker.Result.success(), result)
-        assertEquals(0, notifier.shownCount)
-        assertEquals(1, scheduler.scheduledTomorrow.size)
-    }
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(0, notifier.shownCount)
+            assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
+        }
+
+    @Test
+    fun usesLocalTimezoneDayBoundaryForSmartSkip() =
+        runTest {
+            // 2026-12-28T16:30:00Z is 2026-12-29 00:30 in Asia/Taipei (today locally, yesterday in UTC)
+            journalRepository.setEntries(
+                listOf(
+                    entryAt(
+                        id = 3L,
+                        createdAt = Instant.parse("2026-12-28T16:30:00Z").toEpochMilli(),
+                        status = ReviewStatus.PENDING_REVIEW,
+                    ),
+                ),
+            )
+
+            val result = buildWorker().doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(0, notifier.shownCount)
+            assertEquals(1, scheduler.scheduledTomorrow.size)
+        }
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
@@ -180,10 +188,11 @@ class DailyReminderWorkerTest {
         val loggedEvents = mutableListOf<Pair<String, String>>()
         val app = context as Application
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val realNotifier = AndroidDailyReminderNotifier(
-            context = context,
-            degradedEventLogger = DegradedEventLogger { tag, message -> loggedEvents.add(tag to message) },
-        )
+        val realNotifier =
+            AndroidDailyReminderNotifier(
+                context = context,
+                degradedEventLogger = DegradedEventLogger { tag, message -> loggedEvents.add(tag to message) },
+            )
 
         val shown = realNotifier.showDailyReminderNotification()
 
@@ -208,10 +217,11 @@ class DailyReminderWorkerTest {
         shadowOf(notificationManager).setNotificationsEnabled(true)
         assertTrue(NotificationManagerCompat.from(context).areNotificationsEnabled())
 
-        val realNotifier = AndroidDailyReminderNotifier(
-            context = context,
-            degradedEventLogger = DegradedEventLogger { tag, message -> loggedEvents.add(tag to message) },
-        )
+        val realNotifier =
+            AndroidDailyReminderNotifier(
+                context = context,
+                degradedEventLogger = DegradedEventLogger { tag, message -> loggedEvents.add(tag to message) },
+            )
 
         val shown = realNotifier.showDailyReminderNotification()
 
@@ -264,7 +274,11 @@ class DailyReminderWorkerTest {
         assertTrue(infos.isEmpty() || infos.all { it.state == WorkInfo.State.CANCELLED })
     }
 
-    private fun entryAt(id: Long, createdAt: Long, status: ReviewStatus) = DiaryEntry(
+    private fun entryAt(
+        id: Long,
+        createdAt: Long,
+        status: ReviewStatus,
+    ) = DiaryEntry(
         id = id,
         body = "Sample diary entry $id",
         wordCount = 4,
@@ -274,10 +288,15 @@ class DailyReminderWorkerTest {
         updatedAt = createdAt,
     )
 
-    private class FakeReminderSettingsRepository(initial: ReminderSettings) : ReminderSettingsRepository {
+    private class FakeReminderSettingsRepository(
+        initial: ReminderSettings,
+    ) : ReminderSettingsRepository {
         private val flow = MutableStateFlow(initial)
+
         override fun observeReminderSettings(): Flow<ReminderSettings> = flow
+
         override fun getReminderSettings(): ReminderSettings = flow.value
+
         override fun saveReminderSettings(settings: ReminderSettings) {
             flow.value = settings
         }
@@ -285,19 +304,36 @@ class DailyReminderWorkerTest {
 
     private class FakeJournalRepository : JournalRepository {
         private val flow = MutableStateFlow<List<DiaryEntry>>(emptyList())
+
         fun setEntries(entries: List<DiaryEntry>) {
             flow.value = entries
         }
 
         override fun observeEntries(): Flow<List<DiaryEntry>> = flow
+
         override fun observeEntry(entryId: Long): Flow<DiaryEntry?> = throw NotImplementedError()
+
         override suspend fun getEntry(entryId: Long): DiaryEntry? = flow.value.firstOrNull { it.id == entryId }
+
         override suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntry> =
             flow.value.filter { it.reviewStatus == status }
 
-        override suspend fun getTodayLatestDraft(nowMillis: Long, zoneId: ZoneId): DiaryEntry? = null
-        override suspend fun saveDraft(entryId: Long?, body: String, nowMillis: Long): DiaryEntry? = null
-        override suspend fun createEntry(body: String, nowMillis: Long): DiaryEntry? = null
+        override suspend fun getTodayLatestDraft(
+            nowMillis: Long,
+            zoneId: ZoneId,
+        ): DiaryEntry? = null
+
+        override suspend fun saveDraft(
+            entryId: Long?,
+            body: String,
+            nowMillis: Long,
+        ): DiaryEntry? = null
+
+        override suspend fun createEntry(
+            body: String,
+            nowMillis: Long,
+        ): DiaryEntry? = null
+
         override suspend fun updateReviewStatus(
             entryId: Long,
             status: ReviewStatus,
@@ -310,7 +346,9 @@ class DailyReminderWorkerTest {
 
     private class RecordingNotifier : DailyReminderNotifier {
         var shownCount = 0
+
         override fun ensureChannel() = Unit
+
         override fun showDailyReminderNotification(): Boolean {
             shownCount++
             return true

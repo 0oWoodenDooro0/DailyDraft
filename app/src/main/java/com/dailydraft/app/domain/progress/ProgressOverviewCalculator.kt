@@ -8,7 +8,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 object ProgressOverviewCalculator {
-
     fun calculate(
         entries: List<DiaryEntry>,
         reviews: List<Review>,
@@ -19,34 +18,40 @@ object ProgressOverviewCalculator {
             return ProgressOverview()
         }
 
-        val activeDays = entries
-            .map { entry -> Instant.ofEpochMilli(entry.createdAt).atZone(zoneId).toLocalDate() }
-            .toSortedSet()
+        val activeDays =
+            entries
+                .map { entry -> Instant.ofEpochMilli(entry.createdAt).atZone(zoneId).toLocalDate() }
+                .toSortedSet()
 
         val currentStreak = calculateCurrentStreak(activeDays, today)
         val longestStreak = calculateLongestStreak(activeDays)
 
         val latestReviewByEntryId = reviews.latestReviewByEntryId()
 
-        val bandTrendPoints = entries
-            .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
-            .mapNotNull { entry ->
-                val latestReview = latestReviewByEntryId[entry.id] ?: return@mapNotNull null
-                BandTrendPoint(
-                    entryId = entry.id,
-                    entryDateMillis = entry.createdAt,
-                    grammarBand = latestReview.grammarBand,
-                    lexicalBand = latestReview.lexicalBand,
-                )
-            }
+        val bandTrendPoints =
+            entries
+                .sortedWith(compareBy<DiaryEntry> { it.createdAt }.thenBy { it.id })
+                .mapNotNull { entry ->
+                    val latestReview = latestReviewByEntryId[entry.id] ?: return@mapNotNull null
+                    BandTrendPoint(
+                        entryId = entry.id,
+                        entryDateMillis = entry.createdAt,
+                        grammarBand = latestReview.grammarBand,
+                        lexicalBand = latestReview.lexicalBand,
+                    )
+                }
 
         val latestPoint = bandTrendPoints.lastOrNull()
-        val averageGrammar = bandTrendPoints.takeIf { it.isNotEmpty() }
-            ?.map { it.grammarBand }
-            ?.average()
-        val averageLexical = bandTrendPoints.takeIf { it.isNotEmpty() }
-            ?.map { it.lexicalBand }
-            ?.average()
+        val averageGrammar =
+            bandTrendPoints
+                .takeIf { it.isNotEmpty() }
+                ?.map { it.grammarBand }
+                ?.average()
+        val averageLexical =
+            bandTrendPoints
+                .takeIf { it.isNotEmpty() }
+                ?.map { it.lexicalBand }
+                ?.average()
 
         return ProgressOverview(
             currentStreakDays = currentStreak,
@@ -66,11 +71,12 @@ object ProgressOverviewCalculator {
         activeDays: Set<LocalDate>,
         today: LocalDate,
     ): Int {
-        val anchor = when {
-            today in activeDays -> today
-            today.minusDays(1) in activeDays -> today.minusDays(1)
-            else -> return 0
-        }
+        val anchor =
+            when {
+                today in activeDays -> today
+                today.minusDays(1) in activeDays -> today.minusDays(1)
+                else -> return 0
+            }
         var streak = 0
         var cursor = anchor
         while (cursor in activeDays) {
@@ -85,11 +91,12 @@ object ProgressOverviewCalculator {
         var currentRun = 0
         var previousDay: LocalDate? = null
         for (day in sortedActiveDays) {
-            currentRun = if (previousDay != null && day == previousDay.plusDays(1)) {
-                currentRun + 1
-            } else {
-                1
-            }
+            currentRun =
+                if (previousDay != null && day == previousDay.plusDays(1)) {
+                    currentRun + 1
+                } else {
+                    1
+                }
             if (currentRun > longest) {
                 longest = currentRun
             }

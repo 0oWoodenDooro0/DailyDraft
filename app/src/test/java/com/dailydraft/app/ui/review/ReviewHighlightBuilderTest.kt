@@ -14,18 +14,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewHighlightBuilderTest {
-
     private val highlightBg = Color(0xFFEEE8D5)
     private val highlightText = Color(0xFF3F3A32)
     private val selectedBg = Color(0xFFD6E4F0)
     private val selectedText = Color(0xFF102A43)
 
-    private fun correction(excerpt: String = "excerpt") = GrammarCorrection(
-        originalExcerpt = excerpt,
-        correctedText = "fixed",
-        category = "grammar",
-        explanation = "explanation",
-    )
+    private fun correction(excerpt: String = "excerpt") =
+        GrammarCorrection(
+            originalExcerpt = excerpt,
+            correctedText = "fixed",
+            category = "grammar",
+            explanation = "explanation",
+        )
 
     private fun build(
         snapshot: String,
@@ -50,18 +50,19 @@ class ReviewHighlightBuilderTest {
         assertEquals(snapshot, emptyResult.text)
         assertTrue(emptyResult.getLinkAnnotations(0, emptyResult.length).isEmpty())
 
-        val fallbackOnly = listOf(
-            ResolvedGrammarCorrection(
-                index = 0,
-                correction = correction("missing"),
-                resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.NOT_FOUND),
-            ),
-            ResolvedGrammarCorrection(
-                index = 1,
-                correction = correction(""),
-                resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.EMPTY_EXCERPT),
-            ),
-        )
+        val fallbackOnly =
+            listOf(
+                ResolvedGrammarCorrection(
+                    index = 0,
+                    correction = correction("missing"),
+                    resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.NOT_FOUND),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 1,
+                    correction = correction(""),
+                    resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.EMPTY_EXCERPT),
+                ),
+            )
         val fallbackResult = build(snapshot = snapshot, resolved = fallbackOnly)
         assertEquals(snapshot, fallbackResult.text)
         assertTrue(fallbackResult.getLinkAnnotations(0, fallbackResult.length).isEmpty())
@@ -71,19 +72,21 @@ class ReviewHighlightBuilderTest {
     fun singleAnchoredCorrectionPreservesTextAttachesTagAndInvokesCallback() {
         val snapshot = "Yesterday I go to work."
         val selected = mutableListOf<Int?>()
-        val resolved = listOf(
-            ResolvedGrammarCorrection(
-                index = 3,
-                correction = correction("go"),
-                resolution = AnchorResolution.Anchored(startInclusive = 12, endExclusive = 14),
-            ),
-        )
+        val resolved =
+            listOf(
+                ResolvedGrammarCorrection(
+                    index = 3,
+                    correction = correction("go"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 12, endExclusive = 14),
+                ),
+            )
 
-        val annotated = build(
-            snapshot = snapshot,
-            resolved = resolved,
-            onSelect = { selected.add(it) },
-        )
+        val annotated =
+            build(
+                snapshot = snapshot,
+                resolved = resolved,
+                onSelect = { selected.add(it) },
+            )
 
         assertEquals(snapshot, annotated.text)
         val links = annotated.getLinkAnnotations(0, annotated.length)
@@ -102,29 +105,31 @@ class ReviewHighlightBuilderTest {
     fun multipleUnsortedAnchoredCorrectionsPreserveTextAndInvokeMatchingCallbacks() {
         val snapshot = "Yesterday I go to the park and buyed coffee."
         val selected = mutableListOf<Int?>()
-        val resolved = listOf(
-            ResolvedGrammarCorrection(
-                index = 1,
-                correction = correction("buyed"),
-                resolution = AnchorResolution.Anchored(startInclusive = 31, endExclusive = 36),
-            ),
-            ResolvedGrammarCorrection(
-                index = 0,
-                correction = correction("go"),
-                resolution = AnchorResolution.Anchored(startInclusive = 12, endExclusive = 14),
-            ),
-            ResolvedGrammarCorrection(
-                index = 2,
-                correction = correction("missing"),
-                resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.NOT_FOUND),
-            ),
-        )
+        val resolved =
+            listOf(
+                ResolvedGrammarCorrection(
+                    index = 1,
+                    correction = correction("buyed"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 31, endExclusive = 36),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 0,
+                    correction = correction("go"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 12, endExclusive = 14),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 2,
+                    correction = correction("missing"),
+                    resolution = AnchorResolution.ListOnlyFallback(DegradedAnchorCause.NOT_FOUND),
+                ),
+            )
 
-        val annotated = build(
-            snapshot = snapshot,
-            resolved = resolved,
-            onSelect = { selected.add(it) },
-        )
+        val annotated =
+            build(
+                snapshot = snapshot,
+                resolved = resolved,
+                onSelect = { selected.add(it) },
+            )
 
         assertEquals(snapshot, annotated.text)
         val links = annotated.getLinkAnnotations(0, annotated.length).sortedBy { it.start }
@@ -147,24 +152,26 @@ class ReviewHighlightBuilderTest {
     @Test
     fun selectedAndUnselectedCorrectionsApplyExpectedStyles() {
         val snapshot = "I go there and buyed tea."
-        val resolved = listOf(
-            ResolvedGrammarCorrection(
-                index = 0,
-                correction = correction("go"),
-                resolution = AnchorResolution.Anchored(startInclusive = 2, endExclusive = 4),
-            ),
-            ResolvedGrammarCorrection(
-                index = 1,
-                correction = correction("buyed"),
-                resolution = AnchorResolution.Anchored(startInclusive = 15, endExclusive = 20),
-            ),
-        )
+        val resolved =
+            listOf(
+                ResolvedGrammarCorrection(
+                    index = 0,
+                    correction = correction("go"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 2, endExclusive = 4),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 1,
+                    correction = correction("buyed"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 15, endExclusive = 20),
+                ),
+            )
 
-        val annotated = build(
-            snapshot = snapshot,
-            resolved = resolved,
-            selectedIndex = 1,
-        )
+        val annotated =
+            build(
+                snapshot = snapshot,
+                resolved = resolved,
+                selectedIndex = 1,
+            )
 
         assertEquals(snapshot, annotated.text)
         val links = annotated.getLinkAnnotations(0, annotated.length).sortedBy { it.start }
@@ -188,43 +195,44 @@ class ReviewHighlightBuilderTest {
     @Test
     fun invalidAndOverlappingRangesAreSkippedWithoutThrowingOrDroppingText() {
         val snapshot = "Alpha beta gamma delta."
-        val resolved = listOf(
-            ResolvedGrammarCorrection(
-                index = 0,
-                correction = correction("negative"),
-                resolution = AnchorResolution.Anchored(startInclusive = -2, endExclusive = 3),
-            ),
-            ResolvedGrammarCorrection(
-                index = 1,
-                correction = correction("empty"),
-                resolution = AnchorResolution.Anchored(startInclusive = 5, endExclusive = 5),
-            ),
-            ResolvedGrammarCorrection(
-                index = 2,
-                correction = correction("inverted"),
-                resolution = AnchorResolution.Anchored(startInclusive = 8, endExclusive = 6),
-            ),
-            ResolvedGrammarCorrection(
-                index = 3,
-                correction = correction("pastEnd"),
-                resolution = AnchorResolution.Anchored(startInclusive = 17, endExclusive = snapshot.length + 5),
-            ),
-            ResolvedGrammarCorrection(
-                index = 4,
-                correction = correction("Alpha beta"),
-                resolution = AnchorResolution.Anchored(startInclusive = 0, endExclusive = 10),
-            ),
-            ResolvedGrammarCorrection(
-                index = 5,
-                correction = correction("beta gamma"),
-                resolution = AnchorResolution.Anchored(startInclusive = 6, endExclusive = 16),
-            ),
-            ResolvedGrammarCorrection(
-                index = 6,
-                correction = correction("delta"),
-                resolution = AnchorResolution.Anchored(startInclusive = 17, endExclusive = 22),
-            ),
-        )
+        val resolved =
+            listOf(
+                ResolvedGrammarCorrection(
+                    index = 0,
+                    correction = correction("negative"),
+                    resolution = AnchorResolution.Anchored(startInclusive = -2, endExclusive = 3),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 1,
+                    correction = correction("empty"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 5, endExclusive = 5),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 2,
+                    correction = correction("inverted"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 8, endExclusive = 6),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 3,
+                    correction = correction("pastEnd"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 17, endExclusive = snapshot.length + 5),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 4,
+                    correction = correction("Alpha beta"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 0, endExclusive = 10),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 5,
+                    correction = correction("beta gamma"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 6, endExclusive = 16),
+                ),
+                ResolvedGrammarCorrection(
+                    index = 6,
+                    correction = correction("delta"),
+                    resolution = AnchorResolution.Anchored(startInclusive = 17, endExclusive = 22),
+                ),
+            )
 
         val annotated = build(snapshot = snapshot, resolved = resolved)
 

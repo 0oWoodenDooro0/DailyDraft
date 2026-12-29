@@ -12,14 +12,14 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 object LocalBackupValidator {
-
-    private val json = Json {
-        encodeDefaults = true
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        isLenient = false
-        allowSpecialFloatingPointValues = false
-    }
+    private val json =
+        Json {
+            encodeDefaults = true
+            prettyPrint = true
+            ignoreUnknownKeys = true
+            isLenient = false
+            allowSpecialFloatingPointValues = false
+        }
 
     private val validReviewStatuses = ReviewStatus.entries.map { it.name }.toSet()
     private val validReviewDepths = ReviewDepth.entries.map { it.name }.toSet()
@@ -32,13 +32,14 @@ object LocalBackupValidator {
             return BackupParseResult.Invalid("Backup file is empty.")
         }
 
-        val document = try {
-            json.decodeFromString<LocalBackupDocument>(jsonText)
-        } catch (_: SerializationException) {
-            return BackupParseResult.Invalid("Backup file is not valid DailyDraft JSON.")
-        } catch (_: IllegalArgumentException) {
-            return BackupParseResult.Invalid("Backup file is malformed or has an unsupported structure.")
-        }
+        val document =
+            try {
+                json.decodeFromString<LocalBackupDocument>(jsonText)
+            } catch (_: SerializationException) {
+                return BackupParseResult.Invalid("Backup file is not valid DailyDraft JSON.")
+            } catch (_: IllegalArgumentException) {
+                return BackupParseResult.Invalid("Backup file is malformed or has an unsupported structure.")
+            }
 
         return when (val validation = validate(document)) {
             is BackupValidationResult.Valid -> BackupParseResult.Valid(document, validation.summary)
@@ -116,8 +117,11 @@ object LocalBackupValidator {
             }
             val sourceReviewId = item.sourceReviewId
             if (sourceReviewId != null) {
-                val reviewEntryId = reviewEntryById[sourceReviewId]
-                    ?: return invalid("Vocabulary item ${item.id} references missing sourceReviewId: $sourceReviewId.")
+                val reviewEntryId =
+                    reviewEntryById[sourceReviewId]
+                        ?: return invalid(
+                            "Vocabulary item ${item.id} references missing sourceReviewId: $sourceReviewId.",
+                        )
                 if (sourceEntryId != null && reviewEntryId != sourceEntryId) {
                     return invalid(
                         "Vocabulary item ${item.id} sourceReviewId $sourceReviewId belongs to entry $reviewEntryId, not $sourceEntryId.",
@@ -205,13 +209,14 @@ object LocalBackupValidator {
         }
 
     private fun isValidPatternsJson(raw: String): Boolean {
-        val patterns = try {
-            json.decodeFromString<List<MistakePattern>>(raw)
-        } catch (_: SerializationException) {
-            return false
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
+        val patterns =
+            try {
+                json.decodeFromString<List<MistakePattern>>(raw)
+            } catch (_: SerializationException) {
+                return false
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
         return patterns.all { pattern ->
             pattern.title.isNotBlank() &&
                 pattern.category.isNotBlank() &&
@@ -225,6 +230,5 @@ object LocalBackupValidator {
         }
     }
 
-    private fun invalid(reason: String): BackupValidationResult.Invalid =
-        BackupValidationResult.Invalid(reason)
+    private fun invalid(reason: String): BackupValidationResult.Invalid = BackupValidationResult.Invalid(reason)
 }

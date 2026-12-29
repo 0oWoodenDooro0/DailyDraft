@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WordCounterTest {
-
     @Test
     fun countsEmptyAndWhitespaceOnlyAsZero() {
         assertEquals(0, WordCounter.count(""))

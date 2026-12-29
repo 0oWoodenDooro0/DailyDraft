@@ -81,10 +81,12 @@ fun ReviewScreen(
     onDismissMessages: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dateFormatter = remember {
-        DateTimeFormatter.ofPattern("MMM d · HH:mm", Locale.getDefault())
-            .withZone(ZoneId.systemDefault())
-    }
+    val dateFormatter =
+        remember {
+            DateTimeFormatter
+                .ofPattern("MMM d · HH:mm", Locale.getDefault())
+                .withZone(ZoneId.systemDefault())
+        }
     val selectedReview = uiState.selectedReview
     val entryStatus = uiState.entry?.reviewStatus
 
@@ -105,9 +107,10 @@ fun ReviewScreen(
         },
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -121,7 +124,7 @@ fun ReviewScreen(
                 item(key = "pending_banner") {
                     PendingOrFailedBanner(
                         isPending = true,
-                        depth = uiState.entry?.pendingReviewDepth ?: ReviewDepth.STANDARD,
+                        depth = uiState.entry.pendingReviewDepth ?: ReviewDepth.STANDARD,
                         onRetry = onRetryPendingReview,
                     )
                 }
@@ -129,7 +132,7 @@ fun ReviewScreen(
                 item(key = "failed_banner") {
                     PendingOrFailedBanner(
                         isPending = false,
-                        depth = uiState.entry?.pendingReviewDepth ?: ReviewDepth.STANDARD,
+                        depth = uiState.entry.pendingReviewDepth ?: ReviewDepth.STANDARD,
                         onRetry = onRetryPendingReview,
                     )
                 }
@@ -179,11 +182,12 @@ fun ReviewScreen(
                 item(key = "grammar_header") {
                     SectionHeader(
                         title = "Grammar Corrections",
-                        subtitle = if (uiState.resolvedCorrections.isEmpty()) {
-                            "No major grammar issues spotted in this snapshot."
-                        } else {
-                            "Tap a highlighted phrase or card to inspect the fix."
-                        },
+                        subtitle =
+                            if (uiState.resolvedCorrections.isEmpty()) {
+                                "No major grammar issues spotted in this snapshot."
+                            } else {
+                                "Tap a highlighted phrase or card to inspect the fix."
+                            },
                     )
                 }
 
@@ -280,7 +284,8 @@ internal fun SectionHeader(
     }
 }
 
-internal fun ReviewDepth.label(): String = when (this) {
-    ReviewDepth.STANDARD -> "Standard"
-    ReviewDepth.DEEPER -> "Deeper"
-}
+internal fun ReviewDepth.label(): String =
+    when (this) {
+        ReviewDepth.STANDARD -> "Standard"
+        ReviewDepth.DEEPER -> "Deeper"
+    }

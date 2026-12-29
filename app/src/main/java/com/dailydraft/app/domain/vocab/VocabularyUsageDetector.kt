@@ -4,64 +4,84 @@ import com.dailydraft.app.domain.model.VocabularyItem
 
 object VocabularyUsageDetector {
     private val WHITESPACE_REGEX = Regex("\\s+")
-    private val NON_INFLECTED_TAIL_WORDS = setOf(
-        "a", "an", "the", "in", "on", "at", "to", "of", "for", "by",
-        "up", "out", "off", "into", "onto", "with", "from", "over", "down", "away",
-    )
+    private val NON_INFLECTED_TAIL_WORDS =
+        setOf(
+            "a",
+            "an",
+            "the",
+            "in",
+            "on",
+            "at",
+            "to",
+            "of",
+            "for",
+            "by",
+            "up",
+            "out",
+            "off",
+            "into",
+            "onto",
+            "with",
+            "from",
+            "over",
+            "down",
+            "away",
+        )
 
-    private val IRREGULAR_FORMS: Map<String, Set<String>> = mapOf(
-        "be" to setOf("am", "is", "are", "was", "were", "been", "being"),
-        "begin" to setOf("began", "begun", "beginning"),
-        "break" to setOf("broke", "broken"),
-        "bring" to setOf("brought"),
-        "build" to setOf("built"),
-        "buy" to setOf("bought"),
-        "catch" to setOf("caught"),
-        "choose" to setOf("chose", "chosen"),
-        "come" to setOf("came"),
-        "do" to setOf("does", "did", "done", "doing"),
-        "draw" to setOf("drew", "drawn"),
-        "drive" to setOf("drove", "driven"),
-        "eat" to setOf("ate", "eaten"),
-        "fall" to setOf("fell", "fallen"),
-        "feel" to setOf("felt"),
-        "find" to setOf("found"),
-        "forget" to setOf("forgot", "forgotten"),
-        "get" to setOf("got", "gotten", "getting"),
-        "give" to setOf("gave", "given"),
-        "go" to setOf("goes", "went", "gone", "going"),
-        "grow" to setOf("grew", "grown"),
-        "have" to setOf("has", "had", "having"),
-        "hold" to setOf("held"),
-        "keep" to setOf("kept"),
-        "know" to setOf("knew", "known"),
-        "lead" to setOf("led"),
-        "leave" to setOf("left"),
-        "lose" to setOf("lost"),
-        "make" to setOf("made", "making"),
-        "mean" to setOf("meant"),
-        "meet" to setOf("met"),
-        "pay" to setOf("paid"),
-        "put" to setOf("putting"),
-        "run" to setOf("ran", "running"),
-        "say" to setOf("said"),
-        "see" to setOf("saw", "seen", "seeing"),
-        "sell" to setOf("sold"),
-        "send" to setOf("sent"),
-        "set" to setOf("setting"),
-        "show" to setOf("shown"),
-        "sit" to setOf("sat", "sitting"),
-        "speak" to setOf("spoke", "spoken"),
-        "spend" to setOf("spent"),
-        "stand" to setOf("stood"),
-        "take" to setOf("took", "taken", "taking"),
-        "teach" to setOf("taught"),
-        "tell" to setOf("told"),
-        "think" to setOf("thought"),
-        "understand" to setOf("understood"),
-        "win" to setOf("won", "winning"),
-        "write" to setOf("wrote", "written"),
-    )
+    private val IRREGULAR_FORMS: Map<String, Set<String>> =
+        mapOf(
+            "be" to setOf("am", "is", "are", "was", "were", "been", "being"),
+            "begin" to setOf("began", "begun", "beginning"),
+            "break" to setOf("broke", "broken"),
+            "bring" to setOf("brought"),
+            "build" to setOf("built"),
+            "buy" to setOf("bought"),
+            "catch" to setOf("caught"),
+            "choose" to setOf("chose", "chosen"),
+            "come" to setOf("came"),
+            "do" to setOf("does", "did", "done", "doing"),
+            "draw" to setOf("drew", "drawn"),
+            "drive" to setOf("drove", "driven"),
+            "eat" to setOf("ate", "eaten"),
+            "fall" to setOf("fell", "fallen"),
+            "feel" to setOf("felt"),
+            "find" to setOf("found"),
+            "forget" to setOf("forgot", "forgotten"),
+            "get" to setOf("got", "gotten", "getting"),
+            "give" to setOf("gave", "given"),
+            "go" to setOf("goes", "went", "gone", "going"),
+            "grow" to setOf("grew", "grown"),
+            "have" to setOf("has", "had", "having"),
+            "hold" to setOf("held"),
+            "keep" to setOf("kept"),
+            "know" to setOf("knew", "known"),
+            "lead" to setOf("led"),
+            "leave" to setOf("left"),
+            "lose" to setOf("lost"),
+            "make" to setOf("made", "making"),
+            "mean" to setOf("meant"),
+            "meet" to setOf("met"),
+            "pay" to setOf("paid"),
+            "put" to setOf("putting"),
+            "run" to setOf("ran", "running"),
+            "say" to setOf("said"),
+            "see" to setOf("saw", "seen", "seeing"),
+            "sell" to setOf("sold"),
+            "send" to setOf("sent"),
+            "set" to setOf("setting"),
+            "show" to setOf("shown"),
+            "sit" to setOf("sat", "sitting"),
+            "speak" to setOf("spoke", "spoken"),
+            "spend" to setOf("spent"),
+            "stand" to setOf("stood"),
+            "take" to setOf("took", "taken", "taking"),
+            "teach" to setOf("taught"),
+            "tell" to setOf("told"),
+            "think" to setOf("thought"),
+            "understand" to setOf("understood"),
+            "win" to setOf("won", "winning"),
+            "write" to setOf("wrote", "written"),
+        )
 
     fun detectUsedItems(
         text: String,
@@ -89,18 +109,22 @@ object VocabularyUsageDetector {
         val tokens = normalized.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return null
 
-        val patternBody = tokens.mapIndexed { index, token ->
-            val shouldInflect = index == 0 ||
-                (index == tokens.lastIndex && token !in NON_INFLECTED_TAIL_WORDS)
-            if (shouldInflect) {
-                val forms = inflectionForms(token)
-                    .sortedByDescending { it.length }
-                    .joinToString(separator = "|") { Regex.escape(it) }
-                "(?:$forms)"
-            } else {
-                Regex.escape(token)
-            }
-        }.joinToString(separator = "\\s+")
+        val patternBody =
+            tokens
+                .mapIndexed { index, token ->
+                    val shouldInflect =
+                        index == 0 ||
+                            (index == tokens.lastIndex && token !in NON_INFLECTED_TAIL_WORDS)
+                    if (shouldInflect) {
+                        val forms =
+                            inflectionForms(token)
+                                .sortedByDescending { it.length }
+                                .joinToString(separator = "|") { Regex.escape(it) }
+                        "(?:$forms)"
+                    } else {
+                        Regex.escape(token)
+                    }
+                }.joinToString(separator = "\\s+")
 
         return Regex(
             pattern = "(?<![\\p{L}\\p{N}])$patternBody(?![\\p{L}\\p{N}])",
@@ -138,8 +162,14 @@ object VocabularyUsageDetector {
 
         // Past / past participle
         when {
-            endsWithConsonantY -> forms.add("${word.dropLast(1)}ied")
-            last == 'e' -> forms.add("${word}d")
+            endsWithConsonantY -> {
+                forms.add("${word.dropLast(1)}ied")
+            }
+
+            last == 'e' -> {
+                forms.add("${word}d")
+            }
+
             else -> {
                 forms.add("${word}ed")
                 if (isCvcDoublingCandidate(word)) {
@@ -150,10 +180,14 @@ object VocabularyUsageDetector {
 
         // Progressive / gerund
         when {
-            word.length >= 3 && word.endsWith("ie") -> forms.add("${word.dropLast(2)}ying")
+            word.length >= 3 && word.endsWith("ie") -> {
+                forms.add("${word.dropLast(2)}ying")
+            }
+
             last == 'e' && !word.endsWith("ee") && !word.endsWith("oe") && !word.endsWith("ye") -> {
                 forms.add("${word.dropLast(1)}ing")
             }
+
             else -> {
                 forms.add("${word}ing")
                 if (isCvcDoublingCandidate(word)) {

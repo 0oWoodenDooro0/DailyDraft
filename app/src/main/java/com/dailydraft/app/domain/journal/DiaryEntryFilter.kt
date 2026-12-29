@@ -15,12 +15,14 @@ enum class JournalDateRange {
 
     companion object {
         val options: List<JournalDateRange> = entries
-        fun labelOf(range: JournalDateRange): String = when (range) {
-            JournalDateRange.ALL -> "All"
-            JournalDateRange.LAST_7_DAYS -> "Last 7 days"
-            JournalDateRange.LAST_30_DAYS -> "Last 30 days"
-            JournalDateRange.THIS_MONTH -> "This month"
-        }
+
+        fun labelOf(range: JournalDateRange): String =
+            when (range) {
+                JournalDateRange.ALL -> "All"
+                JournalDateRange.LAST_7_DAYS -> "Last 7 days"
+                JournalDateRange.LAST_30_DAYS -> "Last 30 days"
+                JournalDateRange.THIS_MONTH -> "This month"
+            }
     }
 }
 
@@ -46,7 +48,6 @@ data class JournalFilter(
 }
 
 object DiaryEntryFilter {
-
     fun apply(
         entries: List<DiaryEntry>,
         filter: JournalFilter,
@@ -89,13 +90,18 @@ object DiaryEntryFilter {
     ): Pair<Long, Long>? {
         if (range == JournalDateRange.ALL) return null
         val today: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-        val start: LocalDate = when (range) {
-            JournalDateRange.LAST_7_DAYS -> today.minusDays(6)
-            JournalDateRange.LAST_30_DAYS -> today.minusDays(29)
-            JournalDateRange.THIS_MONTH -> today.withDayOfMonth(1)
-            JournalDateRange.ALL -> return null
-        }
+        val start: LocalDate =
+            when (range) {
+                JournalDateRange.LAST_7_DAYS -> today.minusDays(6)
+                JournalDateRange.LAST_30_DAYS -> today.minusDays(29)
+                JournalDateRange.THIS_MONTH -> today.withDayOfMonth(1)
+                JournalDateRange.ALL -> return null
+            }
         return start.atStartOfDay(zoneId).toInstant().toEpochMilli() to
-            today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            today
+                .plusDays(1)
+                .atStartOfDay(zoneId)
+                .toInstant()
+                .toEpochMilli()
     }
 }

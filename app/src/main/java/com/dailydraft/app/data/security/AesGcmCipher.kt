@@ -7,5 +7,6 @@ class EncryptedPayload(
 
 interface AesGcmCipher {
     fun encrypt(plaintext: ByteArray): EncryptedPayload
+
     fun decrypt(payload: EncryptedPayload): ByteArray
 }

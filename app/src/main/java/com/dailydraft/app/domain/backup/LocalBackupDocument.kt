@@ -103,8 +103,13 @@ data class BackupSummary(
 )
 
 sealed interface BackupValidationResult {
-    data class Valid(val summary: BackupSummary) : BackupValidationResult
-    data class Invalid(val reason: String) : BackupValidationResult
+    data class Valid(
+        val summary: BackupSummary,
+    ) : BackupValidationResult
+
+    data class Invalid(
+        val reason: String,
+    ) : BackupValidationResult
 }
 
 sealed interface BackupParseResult {
@@ -113,11 +118,21 @@ sealed interface BackupParseResult {
         val summary: BackupSummary,
     ) : BackupParseResult
 
-    data class Invalid(val errorMessage: String) : BackupParseResult
+    data class Invalid(
+        val errorMessage: String,
+    ) : BackupParseResult
 }
 
 sealed interface RestoreOutcome {
-    data class Success(val summary: BackupSummary) : RestoreOutcome
-    data class InvalidBackup(val errorMessage: String) : RestoreOutcome
-    data class Failure(val errorMessage: String) : RestoreOutcome
+    data class Success(
+        val summary: BackupSummary,
+    ) : RestoreOutcome
+
+    data class InvalidBackup(
+        val errorMessage: String,
+    ) : RestoreOutcome
+
+    data class Failure(
+        val errorMessage: String,
+    ) : RestoreOutcome
 }

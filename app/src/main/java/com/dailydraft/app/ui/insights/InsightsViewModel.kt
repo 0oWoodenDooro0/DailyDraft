@@ -20,116 +20,120 @@ import java.time.ZoneId
 import javax.inject.Inject
 
 @HiltViewModel
-class InsightsViewModel @Inject constructor(
-    journalRepository: JournalRepository,
-    reviewRepository: ReviewRepository,
-    weeklyDigestRepository: WeeklyDigestRepository,
-    private val weeklyDigestCoordinator: WeeklyDigestCoordinator,
-    private val clock: Clock,
-    private val zoneId: ZoneId,
-) : ViewModel() {
+class InsightsViewModel
+    @Inject
+    constructor(
+        journalRepository: JournalRepository,
+        reviewRepository: ReviewRepository,
+        weeklyDigestRepository: WeeklyDigestRepository,
+        private val weeklyDigestCoordinator: WeeklyDigestCoordinator,
+        private val clock: Clock,
+        private val zoneId: ZoneId,
+    ) : ViewModel() {
+        private val _uiState = MutableStateFlow(InsightsUiState(zoneId = zoneId))
+        val uiState: StateFlow<InsightsUiState> = _uiState.asStateFlow()
 
-    private val _uiState = MutableStateFlow(InsightsUiState(zoneId = zoneId))
-    val uiState: StateFlow<InsightsUiState> = _uiState.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            combine(
-                journalRepository.observeEntries(),
-                reviewRepository.observeAllReviews(),
-            ) { entries, reviews ->
-                val today = clock.instant().atZone(zoneId).toLocalDate()
-                ProgressOverviewCalculator.calculate(
-                    entries = entries,
-                    reviews = reviews,
-                    today = today,
-                    zoneId = zoneId,
-                )
-            }.collect { overview ->
-                _uiState.update { current ->
-                    current.copy(
-                        overview = overview,
-                        isLoading = false,
+        init {
+            viewModelScope.launch {
+                combine(
+                    journalRepository.observeEntries(),
+                    reviewRepository.observeAllReviews(),
+                ) { entries, reviews ->
+                    val today = clock.instant().atZone(zoneId).toLocalDate()
+                    ProgressOverviewCalculator.calculate(
+                        entries = entries,
+                        reviews = reviews,
+                        today = today,
                         zoneId = zoneId,
                     )
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            weeklyDigestRepository.observeAllDigests().collect { digests ->
-                _uiState.update { current ->
-                    val preservedId = current.selectedDigestId?.takeIf { id ->
-                        digests.any { it.id == id }
-                    }
-                    current.copy(
-                        digests = digests,
-                        selectedDigestId = preservedId ?: digests.firstOrNull()?.id,
-                    )
-                }
-            }
-        }
-    }
-
-    fun generateWeeklyDigest() {
-        if (_uiState.value.isGeneratingDigest) return
-        _uiState.update {
-            it.copy(
-                isGeneratingDigest = true,
-                digestMessage = null,
-                isDigestMessageDegraded = false,
-            )
-        }
-        viewModelScope.launch {
-            when (val result = weeklyDigestCoordinator.generateWeeklyDigest()) {
-                DigestGenerationResult.EmptyWindow -> {
-                    _uiState.update {
-                        it.copy(
-                            isGeneratingDigest = false,
-                            digestMessage = EMPTY_WINDOW_MESSAGE,
-                            isDigestMessageDegraded = false,
+                }.collect { overview ->
+                    _uiState.update { current ->
+                        current.copy(
+                            overview = overview,
+                            isLoading = false,
+                            zoneId = zoneId,
                         )
                     }
                 }
-                is DigestGenerationResult.Generated -> {
-                    _uiState.update {
-                        it.copy(
-                            isGeneratingDigest = false,
-                            selectedDigestId = result.digest.id,
-                            digestMessage = null,
-                            isDigestMessageDegraded = false,
-                        )
-                    }
-                }
-                is DigestGenerationResult.DegradedFallback -> {
-                    _uiState.update {
-                        it.copy(
-                            isGeneratingDigest = false,
-                            selectedDigestId = result.digest.id,
-                            digestMessage = "Offline summary saved: ${result.error.userMessage}",
-                            isDigestMessageDegraded = true,
+            }
+
+            viewModelScope.launch {
+                weeklyDigestRepository.observeAllDigests().collect { digests ->
+                    _uiState.update { current ->
+                        val preservedId =
+                            current.selectedDigestId?.takeIf { id ->
+                                digests.any { it.id == id }
+                            }
+                        current.copy(
+                            digests = digests,
+                            selectedDigestId = preservedId ?: digests.firstOrNull()?.id,
                         )
                     }
                 }
             }
         }
-    }
 
-    fun selectDigest(digestId: Long) {
-        _uiState.update { it.copy(selectedDigestId = digestId) }
-    }
+        fun generateWeeklyDigest() {
+            if (_uiState.value.isGeneratingDigest) return
+            _uiState.update {
+                it.copy(
+                    isGeneratingDigest = true,
+                    digestMessage = null,
+                    isDigestMessageDegraded = false,
+                )
+            }
+            viewModelScope.launch {
+                when (val result = weeklyDigestCoordinator.generateWeeklyDigest()) {
+                    DigestGenerationResult.EmptyWindow -> {
+                        _uiState.update {
+                            it.copy(
+                                isGeneratingDigest = false,
+                                digestMessage = EMPTY_WINDOW_MESSAGE,
+                                isDigestMessageDegraded = false,
+                            )
+                        }
+                    }
 
-    fun dismissDigestMessage() {
-        _uiState.update {
-            it.copy(
-                digestMessage = null,
-                isDigestMessageDegraded = false,
-            )
+                    is DigestGenerationResult.Generated -> {
+                        _uiState.update {
+                            it.copy(
+                                isGeneratingDigest = false,
+                                selectedDigestId = result.digest.id,
+                                digestMessage = null,
+                                isDigestMessageDegraded = false,
+                            )
+                        }
+                    }
+
+                    is DigestGenerationResult.DegradedFallback -> {
+                        _uiState.update {
+                            it.copy(
+                                isGeneratingDigest = false,
+                                selectedDigestId = result.digest.id,
+                                digestMessage = "Offline summary saved: ${result.error.userMessage}",
+                                isDigestMessageDegraded = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        fun selectDigest(digestId: Long) {
+            _uiState.update { it.copy(selectedDigestId = digestId) }
+        }
+
+        fun dismissDigestMessage() {
+            _uiState.update {
+                it.copy(
+                    digestMessage = null,
+                    isDigestMessageDegraded = false,
+                )
+            }
+        }
+
+        companion object {
+            const val EMPTY_WINDOW_MESSAGE =
+                "No grammar corrections in the last 7 days yet — review an entry to unlock your weekly digest."
         }
     }
-
-    companion object {
-        const val EMPTY_WINDOW_MESSAGE =
-            "No grammar corrections in the last 7 days yet — review an entry to unlock your weekly digest."
-    }
-}

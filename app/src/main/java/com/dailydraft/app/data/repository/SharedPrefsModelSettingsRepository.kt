@@ -10,41 +10,49 @@ import kotlinx.coroutines.flow.asStateFlow
 class SharedPrefsModelSettingsRepository(
     private val preferences: SharedPreferences,
 ) : ModelSettingsRepository {
-
     private val settingsFlow = MutableStateFlow(readSettings())
 
     override fun observeSettings(): Flow<ReviewSettings> = settingsFlow.asStateFlow()
 
     override fun getSettings(): ReviewSettings = readSettings()
 
-    override fun saveSettings(standardModelId: String, deeperModelId: String): Result<ReviewSettings> {
+    override fun saveSettings(
+        standardModelId: String,
+        deeperModelId: String,
+    ): Result<ReviewSettings> {
         val trimmedStandard = standardModelId.trim()
         val trimmedDeeper = deeperModelId.trim()
         if (!ReviewSettings.isValidModelId(trimmedStandard)) {
-            return Result.failure(IllegalArgumentException("Standard model ID is blank or contains invalid characters."))
+            return Result.failure(
+                IllegalArgumentException("Standard model ID is blank or contains invalid characters."),
+            )
         }
         if (!ReviewSettings.isValidModelId(trimmedDeeper)) {
             return Result.failure(IllegalArgumentException("Deeper model ID is blank or contains invalid characters."))
         }
 
-        val saved = preferences.edit()
-            .putString(KEY_STANDARD_MODEL_ID, trimmedStandard)
-            .putString(KEY_DEEPER_MODEL_ID, trimmedDeeper)
-            .commit()
+        val saved =
+            preferences
+                .edit()
+                .putString(KEY_STANDARD_MODEL_ID, trimmedStandard)
+                .putString(KEY_DEEPER_MODEL_ID, trimmedDeeper)
+                .commit()
         if (!saved) {
             return Result.failure(IllegalStateException("Failed to persist model settings."))
         }
 
-        val updated = ReviewSettings(
-            standardModelId = trimmedStandard,
-            deeperModelId = trimmedDeeper,
-        )
+        val updated =
+            ReviewSettings(
+                standardModelId = trimmedStandard,
+                deeperModelId = trimmedDeeper,
+            )
         settingsFlow.value = updated
         return Result.success(updated)
     }
 
     override fun resetToDefaults(): ReviewSettings {
-        preferences.edit()
+        preferences
+            .edit()
             .remove(KEY_STANDARD_MODEL_ID)
             .remove(KEY_DEEPER_MODEL_ID)
             .commit()
@@ -54,14 +62,18 @@ class SharedPrefsModelSettingsRepository(
     }
 
     private fun readSettings(): ReviewSettings {
-        val standard = preferences.getString(KEY_STANDARD_MODEL_ID, null)
-            ?.trim()
-            ?.takeIf { ReviewSettings.isValidModelId(it) }
-            ?: ReviewSettings.DEFAULT_STANDARD_MODEL_ID
-        val deeper = preferences.getString(KEY_DEEPER_MODEL_ID, null)
-            ?.trim()
-            ?.takeIf { ReviewSettings.isValidModelId(it) }
-            ?: ReviewSettings.DEFAULT_DEEPER_MODEL_ID
+        val standard =
+            preferences
+                .getString(KEY_STANDARD_MODEL_ID, null)
+                ?.trim()
+                ?.takeIf { ReviewSettings.isValidModelId(it) }
+                ?: ReviewSettings.DEFAULT_STANDARD_MODEL_ID
+        val deeper =
+            preferences
+                .getString(KEY_DEEPER_MODEL_ID, null)
+                ?.trim()
+                ?.takeIf { ReviewSettings.isValidModelId(it) }
+                ?: ReviewSettings.DEFAULT_DEEPER_MODEL_ID
         return ReviewSettings(
             standardModelId = standard,
             deeperModelId = deeper,

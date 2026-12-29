@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface WeeklyDigestDao {
-
     @Query("SELECT * FROM weekly_digests ORDER BY created_at DESC, id DESC")
     fun observeAllDigests(): Flow<List<WeeklyMistakeDigestEntity>>
 

@@ -10,8 +10,9 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
-class DailyDraftApplication : Application(), Configuration.Provider {
-
+class DailyDraftApplication :
+    Application(),
+    Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
@@ -25,9 +26,11 @@ class DailyDraftApplication : Application(), Configuration.Provider {
     lateinit var dailyReminderScheduler: DailyReminderScheduler
 
     override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
-            .build()
+        get() =
+            Configuration
+                .Builder()
+                .setWorkerFactory(workerFactory)
+                .build()
 
     override fun onCreate() {
         super.onCreate()

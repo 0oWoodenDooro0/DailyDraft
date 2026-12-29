@@ -21,8 +21,13 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 sealed interface GeminiHttpOutcome {
-    data class Success(val body: String) : GeminiHttpOutcome
-    data class Error(val error: ReviewAiError) : GeminiHttpOutcome
+    data class Success(
+        val body: String,
+    ) : GeminiHttpOutcome
+
+    data class Error(
+        val error: ReviewAiError,
+    ) : GeminiHttpOutcome
 }
 
 class GeminiRestTransport(
@@ -32,7 +37,8 @@ class GeminiRestTransport(
     private val json = Json { ignoreUnknownKeys = true }
 
     fun buildGenerateContentUrl(modelId: String): HttpUrl? =
-        baseUrl.trimEnd('/')
+        baseUrl
+            .trimEnd('/')
             .toHttpUrlOrNull()
             ?.newBuilder()
             ?.addPathSegment("v1beta")
@@ -45,14 +51,17 @@ class GeminiRestTransport(
         apiKey: String,
         jsonBody: String,
     ): GeminiHttpOutcome {
-        val url = buildGenerateContentUrl(modelId)
-            ?: return GeminiHttpOutcome.Error(ReviewAiError.InvalidModel(modelId))
+        val url =
+            buildGenerateContentUrl(modelId)
+                ?: return GeminiHttpOutcome.Error(ReviewAiError.InvalidModel(modelId))
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader(API_KEY_HEADER, apiKey)
-            .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .addHeader(API_KEY_HEADER, apiKey)
+                .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
 
         return try {
             okHttpClient.newCall(request).execute().use { response ->
@@ -91,32 +100,56 @@ class GeminiRestTransport(
         val sanitized = sanitizeErrorText(extractedMessage ?: "Request failed", apiKey)
 
         return when (code) {
-            401, 403 -> ReviewAiError.InvalidApiKey
-            404 -> ReviewAiError.InvalidModel(modelId)
-            429 -> ReviewAiError.QuotaExceeded
-            503 -> ReviewAiError.ServiceUnavailable
-            400 -> if (isInvalidApiKeyError(responseBody)) {
+            401, 403 -> {
                 ReviewAiError.InvalidApiKey
-            } else {
-                ReviewAiError.UnknownError(httpCode = code, detail = sanitized, transient = false)
             }
-            in 500..599 -> ReviewAiError.UnknownError(
-                httpCode = code,
-                detail = sanitized,
-                transient = true,
-            )
-            else -> ReviewAiError.UnknownError(
-                httpCode = code,
-                detail = sanitized,
-                transient = false,
-            )
+
+            404 -> {
+                ReviewAiError.InvalidModel(modelId)
+            }
+
+            429 -> {
+                ReviewAiError.QuotaExceeded
+            }
+
+            503 -> {
+                ReviewAiError.ServiceUnavailable
+            }
+
+            400 -> {
+                if (isInvalidApiKeyError(responseBody)) {
+                    ReviewAiError.InvalidApiKey
+                } else {
+                    ReviewAiError.UnknownError(httpCode = code, detail = sanitized, transient = false)
+                }
+            }
+
+            in 500..599 -> {
+                ReviewAiError.UnknownError(
+                    httpCode = code,
+                    detail = sanitized,
+                    transient = true,
+                )
+            }
+
+            else -> {
+                ReviewAiError.UnknownError(
+                    httpCode = code,
+                    detail = sanitized,
+                    transient = false,
+                )
+            }
         }
     }
 
     private fun extractApiErrorMessage(body: String): String? =
         try {
             val root = json.parseToJsonElement(body).jsonObject
-            root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
+            root["error"]
+                ?.jsonObject
+                ?.get("message")
+                ?.jsonPrimitive
+                ?.content
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -126,11 +159,13 @@ class GeminiRestTransport(
     private fun isInvalidApiKeyError(body: String): Boolean {
         if (body.contains("API_KEY_INVALID", ignoreCase = true)) return true
         return try {
-            val details = json.parseToJsonElement(body)
-                .jsonObject["error"]
-                ?.jsonObject
-                ?.get("details")
-                ?.jsonArray
+            val details =
+                json
+                    .parseToJsonElement(body)
+                    .jsonObject["error"]
+                    ?.jsonObject
+                    ?.get("details")
+                    ?.jsonArray
             details?.any { item ->
                 (item as? JsonObject)?.get("reason")?.jsonPrimitive?.content == "API_KEY_INVALID"
             } == true
@@ -141,8 +176,12 @@ class GeminiRestTransport(
         }
     }
 
-    private fun sanitizeErrorText(text: String, apiKey: String): String =
-        ApiKeyRedactor.redact(text, apiKey)
+    private fun sanitizeErrorText(
+        text: String,
+        apiKey: String,
+    ): String =
+        ApiKeyRedactor
+            .redact(text, apiKey)
             .trim()
             .take(MAX_ERROR_DETAIL_LENGTH)
             .ifEmpty { "Unexpected error" }

@@ -5,6 +5,13 @@ import com.dailydraft.app.domain.model.ReviewAiResult
 import com.dailydraft.app.domain.model.ReviewDepth
 
 interface ReviewAiClient {
-    suspend fun reviewEntry(textSnapshot: String, depth: ReviewDepth): ReviewAiResult
-    suspend fun testConnection(apiKey: String, modelId: String): ConnectionTestResult
+    suspend fun reviewEntry(
+        textSnapshot: String,
+        depth: ReviewDepth,
+    ): ReviewAiResult
+
+    suspend fun testConnection(
+        apiKey: String,
+        modelId: String,
+    ): ConnectionTestResult
 }

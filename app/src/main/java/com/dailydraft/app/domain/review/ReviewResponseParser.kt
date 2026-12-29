@@ -17,65 +17,83 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 object ReviewResponseParser {
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = false
+        }
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = false
-    }
-
-    fun parse(rawResponseBody: String, modelId: String): ReviewAiResult {
+    fun parse(
+        rawResponseBody: String,
+        modelId: String,
+    ): ReviewAiResult {
         if (rawResponseBody.isBlank()) {
             return failure("Empty response body.")
         }
 
-        val root = parseObject(rawResponseBody)
-            ?: return failure("Response body is not valid JSON.")
+        val root =
+            parseObject(rawResponseBody)
+                ?: return failure("Response body is not valid JSON.")
 
         val candidates = root["candidates"] as? JsonArray
         if (candidates.isNullOrEmpty()) {
-            val blockReason = (root["promptFeedback"] as? JsonObject)
-                ?.get("blockReason")
-                ?.stringOrNull()
-            val reason = if (!blockReason.isNullOrBlank()) {
-                "Response was blocked ($blockReason)."
-            } else {
-                "Response contained no candidates."
-            }
+            val blockReason =
+                (root["promptFeedback"] as? JsonObject)
+                    ?.get("blockReason")
+                    ?.stringOrNull()
+            val reason =
+                if (!blockReason.isNullOrBlank()) {
+                    "Response was blocked ($blockReason)."
+                } else {
+                    "Response contained no candidates."
+                }
             return failure(reason)
         }
 
-        val candidate = candidates.firstOrNull() as? JsonObject
-            ?: return failure("Candidate entry is malformed.")
+        val candidate =
+            candidates.firstOrNull() as? JsonObject
+                ?: return failure("Candidate entry is malformed.")
 
-        val parts = (candidate["content"] as? JsonObject)
-            ?.get("parts") as? JsonArray
-            ?: return failure("Candidate content contained no parts.")
+        val parts =
+            (candidate["content"] as? JsonObject)
+                ?.get("parts") as? JsonArray
+                ?: return failure("Candidate content contained no parts.")
 
-        val responseText = extractResponseText(parts)
-            ?: return failure("Candidate content contained no structured JSON text.")
+        val responseText =
+            extractResponseText(parts)
+                ?: return failure("Candidate content contained no structured JSON text.")
 
-        val payloadObject = parseObject(responseText)
-            ?: return failure("Structured review JSON is malformed or truncated.")
+        val payloadObject =
+            parseObject(responseText)
+                ?: return failure("Structured review JSON is malformed or truncated.")
 
-        val grammarBand = parseBandScore(payloadObject, "grammarBand")
-            ?: return failure("grammarBand must be a number between 1.0 and 9.0 in 0.5 increments.")
-        val lexicalBand = parseBandScore(payloadObject, "lexicalBand")
-            ?: return failure("lexicalBand must be a number between 1.0 and 9.0 in 0.5 increments.")
+        val grammarBand =
+            parseBandScore(payloadObject, "grammarBand")
+                ?: return failure("grammarBand must be a number between 1.0 and 9.0 in 0.5 increments.")
+        val lexicalBand =
+            parseBandScore(payloadObject, "lexicalBand")
+                ?: return failure("lexicalBand must be a number between 1.0 and 9.0 in 0.5 increments.")
 
-        val correctionsArray = payloadObject["corrections"] as? JsonArray
-            ?: return failure("Missing required 'corrections' array.")
-        val corrections = parseCorrections(correctionsArray)
-            ?: return failure("One or more items in 'corrections' are invalid.")
+        val correctionsArray =
+            payloadObject["corrections"] as? JsonArray
+                ?: return failure("Missing required 'corrections' array.")
+        val corrections =
+            parseCorrections(correctionsArray)
+                ?: return failure("One or more items in 'corrections' are invalid.")
 
-        val upgradesArray = payloadObject["vocabularyUpgrades"] as? JsonArray
-            ?: return failure("Missing required 'vocabularyUpgrades' array.")
-        val upgrades = parseVocabularyUpgrades(upgradesArray)
-            ?: return failure("One or more items in 'vocabularyUpgrades' are invalid.")
+        val upgradesArray =
+            payloadObject["vocabularyUpgrades"] as? JsonArray
+                ?: return failure("Missing required 'vocabularyUpgrades' array.")
+        val upgrades =
+            parseVocabularyUpgrades(upgradesArray)
+                ?: return failure("One or more items in 'vocabularyUpgrades' are invalid.")
 
-        val naturalRewrite = payloadObject.requiredNonBlankString("naturalRewrite")
-            ?: return failure("Missing or blank 'naturalRewrite'.")
-        val dailyFocus = payloadObject.requiredNonBlankString("dailyFocus")
-            ?: return failure("Missing or blank 'dailyFocus'.")
+        val naturalRewrite =
+            payloadObject.requiredNonBlankString("naturalRewrite")
+                ?: return failure("Missing or blank 'naturalRewrite'.")
+        val dailyFocus =
+            payloadObject.requiredNonBlankString("dailyFocus")
+                ?: return failure("Missing or blank 'dailyFocus'.")
 
         return ReviewAiResult.Success(
             ReviewAiPayload(
@@ -91,16 +109,20 @@ object ReviewResponseParser {
     }
 
     internal fun extractResponseText(parts: JsonArray): String? {
-        val textParts = parts.mapNotNull { part ->
-            val obj = part as? JsonObject ?: return@mapNotNull null
-            val isThought = (obj["thought"] as? JsonPrimitive)?.booleanOrNull == true
-            if (isThought) return@mapNotNull null
-            obj["text"]?.stringOrNull()?.takeIf { it.isNotBlank() }
-        }
+        val textParts =
+            parts.mapNotNull { part ->
+                val obj = part as? JsonObject ?: return@mapNotNull null
+                val isThought = (obj["thought"] as? JsonPrimitive)?.booleanOrNull == true
+                if (isThought) return@mapNotNull null
+                obj["text"]?.stringOrNull()?.takeIf { it.isNotBlank() }
+            }
         return if (textParts.isEmpty()) null else textParts.joinToString(separator = "")
     }
 
-    private fun parseBandScore(obj: JsonObject, key: String): Double? {
+    private fun parseBandScore(
+        obj: JsonObject,
+        key: String,
+    ): Double? {
         val primitive = obj[key] as? JsonPrimitive ?: return null
         if (primitive is JsonNull || primitive.isString) return null
         val value = primitive.doubleOrNull ?: return null
@@ -121,16 +143,17 @@ object ReviewResponseParser {
 
             val rawStart = obj["startOffset"].intOrNullStrict()
             val rawEnd = obj["endOffset"].intOrNullStrict()
-            val (startOffset, endOffset) = if (
-                rawStart != null &&
-                rawEnd != null &&
-                rawStart >= 0 &&
-                rawEnd >= rawStart
-            ) {
-                rawStart to rawEnd
-            } else {
-                null to null
-            }
+            val (startOffset, endOffset) =
+                if (
+                    rawStart != null &&
+                    rawEnd != null &&
+                    rawStart >= 0 &&
+                    rawEnd >= rawStart
+                ) {
+                    rawStart to rawEnd
+                } else {
+                    null to null
+                }
 
             results.add(
                 GrammarCorrection(

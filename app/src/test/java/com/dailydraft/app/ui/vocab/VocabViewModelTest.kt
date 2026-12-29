@@ -25,7 +25,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VocabViewModelTest {
-
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var repository: FakeVocabularyRepository
 
@@ -41,65 +40,82 @@ class VocabViewModelTest {
     }
 
     @Test
-    fun loadsItemsComputesCountsAndFiltersByMasteryStage() = runTest {
-        repository.seed(
-            item(1L, "resilient", MasteryStage.NEW),
-            item(2L, "mitigate", MasteryStage.PRACTICING, practiceCount = 2),
-            item(3L, "prudent", MasteryStage.PRACTICING, practiceCount = 1),
-            item(4L, "articulate", MasteryStage.MASTERED, practiceCount = 4),
-        )
+    fun loadsItemsComputesCountsAndFiltersByMasteryStage() =
+        runTest {
+            repository.seed(
+                item(1L, "resilient", MasteryStage.NEW),
+                item(2L, "mitigate", MasteryStage.PRACTICING, practiceCount = 2),
+                item(3L, "prudent", MasteryStage.PRACTICING, practiceCount = 1),
+                item(4L, "articulate", MasteryStage.MASTERED, practiceCount = 4),
+            )
 
-        val vm = VocabViewModel(repository)
-        runCurrent()
+            val vm = VocabViewModel(repository)
+            runCurrent()
 
-        val initial = vm.uiState.value
-        assertFalse(initial.isLoading)
-        assertEquals(4, initial.filteredItems.size)
-        assertEquals(4, initial.countFor(VocabFilter.ALL))
-        assertEquals(1, initial.countFor(VocabFilter.NEW))
-        assertEquals(2, initial.countFor(VocabFilter.PRACTICING))
-        assertEquals(1, initial.countFor(VocabFilter.MASTERED))
+            val initial = vm.uiState.value
+            assertFalse(initial.isLoading)
+            assertEquals(4, initial.filteredItems.size)
+            assertEquals(4, initial.countFor(VocabFilter.ALL))
+            assertEquals(1, initial.countFor(VocabFilter.NEW))
+            assertEquals(2, initial.countFor(VocabFilter.PRACTICING))
+            assertEquals(1, initial.countFor(VocabFilter.MASTERED))
 
-        vm.selectFilter(VocabFilter.PRACTICING)
-        runCurrent()
-        assertEquals(listOf(2L, 3L), vm.uiState.value.filteredItems.map { it.id })
+            vm.selectFilter(VocabFilter.PRACTICING)
+            runCurrent()
+            assertEquals(
+                listOf(2L, 3L),
+                vm.uiState.value.filteredItems
+                    .map { it.id },
+            )
 
-        vm.selectFilter(VocabFilter.MASTERED)
-        runCurrent()
-        assertEquals(listOf(4L), vm.uiState.value.filteredItems.map { it.id })
+            vm.selectFilter(VocabFilter.MASTERED)
+            runCurrent()
+            assertEquals(
+                listOf(4L),
+                vm.uiState.value.filteredItems
+                    .map { it.id },
+            )
 
-        vm.selectFilter(VocabFilter.NEW)
-        runCurrent()
-        assertEquals(listOf(1L), vm.uiState.value.filteredItems.map { it.id })
-    }
+            vm.selectFilter(VocabFilter.NEW)
+            runCurrent()
+            assertEquals(
+                listOf(1L),
+                vm.uiState.value.filteredItems
+                    .map { it.id },
+            )
+        }
 
     @Test
-    fun manualStageUpdateAndDeleteUpdateStateAndCounts() = runTest {
-        repository.seed(
-            item(1L, "resilient", MasteryStage.NEW),
-            item(2L, "mitigate", MasteryStage.PRACTICING),
-        )
+    fun manualStageUpdateAndDeleteUpdateStateAndCounts() =
+        runTest {
+            repository.seed(
+                item(1L, "resilient", MasteryStage.NEW),
+                item(2L, "mitigate", MasteryStage.PRACTICING),
+            )
 
-        val vm = VocabViewModel(repository)
-        runCurrent()
+            val vm = VocabViewModel(repository)
+            runCurrent()
 
-        vm.updateStage(1L, MasteryStage.MASTERED)
-        runCurrent()
-        assertEquals(0, vm.uiState.value.countFor(VocabFilter.NEW))
-        assertEquals(1, vm.uiState.value.countFor(VocabFilter.MASTERED))
-        assertEquals(MasteryStage.MASTERED, repository.getItem(1L)?.stage)
+            vm.updateStage(1L, MasteryStage.MASTERED)
+            runCurrent()
+            assertEquals(0, vm.uiState.value.countFor(VocabFilter.NEW))
+            assertEquals(1, vm.uiState.value.countFor(VocabFilter.MASTERED))
+            assertEquals(MasteryStage.MASTERED, repository.getItem(1L)?.stage)
 
-        // Manual downgrade from MASTERED back to PRACTICING is allowed
-        vm.updateStage(1L, MasteryStage.PRACTICING)
-        runCurrent()
-        assertEquals(2, vm.uiState.value.countFor(VocabFilter.PRACTICING))
-        assertEquals(0, vm.uiState.value.countFor(VocabFilter.MASTERED))
+            // Manual downgrade from MASTERED back to PRACTICING is allowed
+            vm.updateStage(1L, MasteryStage.PRACTICING)
+            runCurrent()
+            assertEquals(2, vm.uiState.value.countFor(VocabFilter.PRACTICING))
+            assertEquals(0, vm.uiState.value.countFor(VocabFilter.MASTERED))
 
-        vm.deleteItem(2L)
-        runCurrent()
-        assertEquals(1, vm.uiState.value.countFor(VocabFilter.ALL))
-        assertTrue(vm.uiState.value.filteredItems.map { it.id } == listOf(1L))
-    }
+            vm.deleteItem(2L)
+            runCurrent()
+            assertEquals(1, vm.uiState.value.countFor(VocabFilter.ALL))
+            assertTrue(
+                vm.uiState.value.filteredItems
+                    .map { it.id } == listOf(1L),
+            )
+        }
 
     private fun item(
         id: Long,
@@ -131,7 +147,9 @@ class VocabViewModelTest {
             items.map { list -> if (stage == null) list else list.filter { it.stage == stage } }
 
         override suspend fun getAllItems(): List<VocabularyItem> = items.value
+
         override suspend fun getItem(id: Long): VocabularyItem? = items.value.firstOrNull { it.id == id }
+
         override suspend fun getItemByNormalizedExpression(expression: String): VocabularyItem? =
             items.value.firstOrNull { it.normalizedExpression == ExpressionNormalizer.normalize(expression) }
 
@@ -142,7 +160,10 @@ class VocabViewModelTest {
             createdAt: Long,
         ): VocabularySaveResult = VocabularySaveResult.Failed("Not used in vocab VM test.")
 
-        override suspend fun updateStage(id: Long, stage: MasteryStage) {
+        override suspend fun updateStage(
+            id: Long,
+            stage: MasteryStage,
+        ) {
             items.value = items.value.map { if (it.id == id) it.copy(stage = stage) else it }
         }
 

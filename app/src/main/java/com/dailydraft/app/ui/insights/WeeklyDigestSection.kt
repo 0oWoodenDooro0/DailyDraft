@@ -92,11 +92,12 @@ fun WeeklyDigestSection(
                     Text("Generating…")
                 } else {
                     Icon(
-                        imageVector = if (selectedDigest == null) {
-                            Icons.Outlined.AutoAwesome
-                        } else {
-                            Icons.Outlined.Refresh
-                        },
+                        imageVector =
+                            if (selectedDigest == null) {
+                                Icons.Outlined.AutoAwesome
+                            } else {
+                                Icons.Outlined.Refresh
+                            },
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -142,16 +143,18 @@ private fun DigestStatusBanner(
     isDegraded: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val containerColor = if (isDegraded) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (isDegraded) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val containerColor =
+        if (isDegraded) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val contentColor =
+        if (isDegraded) {
+            MaterialTheme.colorScheme.onTertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -159,9 +162,10 @@ private fun DigestStatusBanner(
         color = containerColor,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -202,9 +206,10 @@ private fun DigestHistorySelector(
     onSelectDigest: (Long) -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         digests.forEach { digest ->
@@ -223,14 +228,16 @@ private fun DigestHistorySelector(
 private fun EmptyDigestCard() {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
@@ -258,19 +265,22 @@ private fun DigestContentCard(
 ) {
     val correctionLabel = if (digest.sourceCorrectionCount == 1) "correction" else "corrections"
     val entryLabel = if (digest.sourceEntryCount == 1) "entry" else "entries"
-    val dateRange = "${formatShortDate(digest.windowStartMillis, zoneId)} – " +
-        formatShortDate(digest.windowEndMillis, zoneId)
+    val dateRange =
+        "${formatShortDate(digest.windowStartMillis, zoneId)} – " +
+            formatShortDate(digest.windowEndMillis, zoneId)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -285,8 +295,9 @@ private fun DigestContentCard(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "${digest.sourceCorrectionCount} $correctionLabel from " +
-                            "${digest.sourceEntryCount} $entryLabel",
+                        text =
+                            "${digest.sourceCorrectionCount} $correctionLabel from " +
+                                "${digest.sourceEntryCount} $entryLabel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -373,9 +384,10 @@ private fun MistakePatternCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -456,16 +468,18 @@ private fun PracticeSentenceItem(
     var expanded by remember(key) { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { expanded = !expanded },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -480,16 +494,18 @@ private fun PracticeSentenceItem(
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    imageVector = if (expanded) {
-                        Icons.Outlined.ExpandLess
-                    } else {
-                        Icons.Outlined.ExpandMore
-                    },
+                    imageVector =
+                        if (expanded) {
+                            Icons.Outlined.ExpandLess
+                        } else {
+                            Icons.Outlined.ExpandMore
+                        },
                     contentDescription = if (expanded) "Hide answer" else "Show answer",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .size(18.dp),
+                    modifier =
+                        Modifier
+                            .padding(start = 8.dp)
+                            .size(18.dp),
                 )
             }
             Text(
@@ -519,8 +535,12 @@ private fun PracticeSentenceItem(
     }
 }
 
-private fun formatShortDate(epochMillis: Long, zoneId: ZoneId): String =
-    Instant.ofEpochMilli(epochMillis)
+private fun formatShortDate(
+    epochMillis: Long,
+    zoneId: ZoneId,
+): String =
+    Instant
+        .ofEpochMilli(epochMillis)
         .atZone(zoneId)
         .toLocalDate()
         .format(DIGEST_DATE_FORMATTER)

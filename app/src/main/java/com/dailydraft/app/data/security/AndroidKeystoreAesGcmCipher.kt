@@ -11,7 +11,6 @@ import javax.crypto.spec.GCMParameterSpec
 class AndroidKeystoreAesGcmCipher(
     private val keyAlias: String = DEFAULT_KEY_ALIAS,
 ) : AesGcmCipher {
-
     override fun encrypt(plaintext: ByteArray): EncryptedPayload {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
@@ -35,14 +34,15 @@ class AndroidKeystoreAesGcmCipher(
         if (existingKey != null) return existingKey
 
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            keyAlias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(KEY_SIZE_BITS)
-            .build()
+        val spec =
+            KeyGenParameterSpec
+                .Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(KEY_SIZE_BITS)
+                .build()
         keyGenerator.init(spec)
         return keyGenerator.generateKey()
     }

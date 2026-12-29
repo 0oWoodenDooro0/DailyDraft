@@ -17,90 +17,101 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class AndroidDocumentIo @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val degradedEventLogger: DegradedEventLogger,
-) : BackupDocumentIo {
-
-    override suspend fun writeText(uriString: String, content: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            try {
-                val uri = Uri.parse(uriString)
-                val outputStream = context.contentResolver.openOutputStream(uri, "wt")
-                    ?: context.contentResolver.openOutputStream(uri)
-                    ?: throw IOException("Could not open destination file for writing.")
-                outputStream.use { stream ->
-                    stream.write(content.toByteArray(Charsets.UTF_8))
-                    stream.flush()
-                }
-                Result.success(Unit)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                degradedEventLogger.warn(
-                    LOG_TAG,
-                    "status=\"DEGRADED\" event=\"document_write_failed\" cause=\"${e::class.simpleName}\"",
-                )
-                Result.failure(IOException("Could not write file. Please check storage access and try again.", e))
-            }
-        }
-
-    override suspend fun readText(uriString: String): Result<String> =
-        withContext(Dispatchers.IO) {
-            try {
-                val uri = Uri.parse(uriString)
-                val inputStream = context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Could not open selected backup file.")
-                val bytes = inputStream.use { stream ->
-                    val buffer = ByteArray(BUFFER_SIZE_BYTES)
-                    val out = ByteArrayOutputStream()
-                    var total = 0
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read == -1) break
-                        total += read
-                        if (total > MAX_BACKUP_BYTES) {
-                            throw IllegalArgumentException("Backup file exceeds the 25 MB safety limit.")
-                        }
-                        out.write(buffer, 0, read)
+class AndroidDocumentIo
+    @Inject
+    constructor(
+        @ApplicationContext private val context: Context,
+        private val degradedEventLogger: DegradedEventLogger,
+    ) : BackupDocumentIo {
+        override suspend fun writeText(
+            uriString: String,
+            content: String,
+        ): Result<Unit> =
+            withContext(Dispatchers.IO) {
+                try {
+                    val uri = Uri.parse(uriString)
+                    val outputStream =
+                        context.contentResolver.openOutputStream(uri, "wt")
+                            ?: context.contentResolver.openOutputStream(uri)
+                            ?: throw IOException("Could not open destination file for writing.")
+                    outputStream.use { stream ->
+                        stream.write(content.toByteArray(Charsets.UTF_8))
+                        stream.flush()
                     }
-                    out.toByteArray()
+                    Result.success(Unit)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" event=\"document_write_failed\" cause=\"${e::class.simpleName}\"",
+                    )
+                    Result.failure(IOException("Could not write file. Please check storage access and try again.", e))
                 }
-                if (bytes.isEmpty()) {
-                    return@withContext Result.failure(IllegalArgumentException("Selected backup file is empty."))
-                }
-                val decoded = Charsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString()
-                Result.success(decoded)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: IllegalArgumentException) {
-                degradedEventLogger.warn(
-                    LOG_TAG,
-                    "status=\"DEGRADED\" event=\"document_read_rejected\" cause=\"${e::class.simpleName}\"",
-                )
-                Result.failure(e)
-            } catch (e: CharacterCodingException) {
-                degradedEventLogger.warn(
-                    LOG_TAG,
-                    "status=\"DEGRADED\" event=\"document_read_invalid_utf8\"",
-                )
-                Result.failure(IllegalArgumentException("Backup file is not valid UTF-8 text.", e))
-            } catch (e: Exception) {
-                degradedEventLogger.warn(
-                    LOG_TAG,
-                    "status=\"DEGRADED\" event=\"document_read_failed\" cause=\"${e::class.simpleName}\"",
-                )
-                Result.failure(IOException("Could not read backup file. Please check file access and try again.", e))
             }
-        }
 
-    companion object {
-        private const val LOG_TAG = "AndroidDocumentIo"
-        private const val BUFFER_SIZE_BYTES = 8 * 1024
-        const val MAX_BACKUP_BYTES: Int = 25 * 1024 * 1024
+        override suspend fun readText(uriString: String): Result<String> =
+            withContext(Dispatchers.IO) {
+                try {
+                    val uri = Uri.parse(uriString)
+                    val inputStream =
+                        context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("Could not open selected backup file.")
+                    val bytes =
+                        inputStream.use { stream ->
+                            val buffer = ByteArray(BUFFER_SIZE_BYTES)
+                            val out = ByteArrayOutputStream()
+                            var total = 0
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read == -1) break
+                                total += read
+                                if (total > MAX_BACKUP_BYTES) {
+                                    throw IllegalArgumentException("Backup file exceeds the 25 MB safety limit.")
+                                }
+                                out.write(buffer, 0, read)
+                            }
+                            out.toByteArray()
+                        }
+                    if (bytes.isEmpty()) {
+                        return@withContext Result.failure(IllegalArgumentException("Selected backup file is empty."))
+                    }
+                    val decoded =
+                        Charsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(bytes))
+                            .toString()
+                    Result.success(decoded)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: IllegalArgumentException) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" event=\"document_read_rejected\" cause=\"${e::class.simpleName}\"",
+                    )
+                    Result.failure(e)
+                } catch (e: CharacterCodingException) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" event=\"document_read_invalid_utf8\"",
+                    )
+                    Result.failure(IllegalArgumentException("Backup file is not valid UTF-8 text.", e))
+                } catch (e: Exception) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" event=\"document_read_failed\" cause=\"${e::class.simpleName}\"",
+                    )
+                    Result.failure(
+                        IOException("Could not read backup file. Please check file access and try again.", e),
+                    )
+                }
+            }
+
+        companion object {
+            private const val LOG_TAG = "AndroidDocumentIo"
+            private const val BUFFER_SIZE_BYTES = 8 * 1024
+            const val MAX_BACKUP_BYTES: Int = 25 * 1024 * 1024
+        }
     }
-}

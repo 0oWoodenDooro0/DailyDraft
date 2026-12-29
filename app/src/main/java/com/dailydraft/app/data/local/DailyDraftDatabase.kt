@@ -28,8 +28,11 @@ import com.dailydraft.app.data.local.entity.WeeklyMistakeDigestEntity
 @TypeConverters(DatabaseConverters::class)
 abstract class DailyDraftDatabase : RoomDatabase() {
     abstract fun diaryEntryDao(): DiaryEntryDao
+
     abstract fun reviewDao(): ReviewDao
+
     abstract fun vocabularyDao(): VocabularyDao
+
     abstract fun weeklyDigestDao(): WeeklyDigestDao
 
     companion object {

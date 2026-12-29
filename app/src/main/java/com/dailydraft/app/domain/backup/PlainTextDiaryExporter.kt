@@ -9,7 +9,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object PlainTextDiaryExporter {
-
     private val entryDateFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 
@@ -25,9 +24,11 @@ object PlainTextDiaryExporter {
         return buildString {
             appendLine("DailyDraft Diary Export")
             if (exportedAtMillis != null) {
-                val exportedText = Instant.ofEpochMilli(exportedAtMillis)
-                    .atZone(zoneId)
-                    .format(entryDateFormatter)
+                val exportedText =
+                    Instant
+                        .ofEpochMilli(exportedAtMillis)
+                        .atZone(zoneId)
+                        .format(entryDateFormatter)
                 appendLine("Exported: $exportedText")
             }
             appendLine("Entries: ${sortedEntries.size}")
@@ -44,9 +45,11 @@ object PlainTextDiaryExporter {
                     appendLine("---")
                     appendLine()
                 }
-                val dateText = Instant.ofEpochMilli(entry.createdAt)
-                    .atZone(zoneId)
-                    .format(entryDateFormatter)
+                val dateText =
+                    Instant
+                        .ofEpochMilli(entry.createdAt)
+                        .atZone(zoneId)
+                        .format(entryDateFormatter)
                 val wordLabel = if (entry.wordCount == 1) "1 word" else "${entry.wordCount} words"
                 appendLine("$dateText ($wordLabel)")
 
