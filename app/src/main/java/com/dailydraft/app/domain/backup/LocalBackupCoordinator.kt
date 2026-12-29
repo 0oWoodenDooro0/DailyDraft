@@ -61,9 +61,6 @@ class LocalBackupCoordinator
 
         fun prepareRestore(jsonText: String): BackupParseResult = LocalBackupValidator.parseAndValidate(jsonText)
 
-        // Intentional restore fault-isolation boundary: CancellationException is rethrown and fatal
-        // Errors propagate, while DB/settings failures log a non-secret DEGRADED event and return Failure.
-        @Suppress("TooGenericExceptionCaught")
         suspend fun confirmRestore(document: LocalBackupDocument): RestoreOutcome {
             val summary =
                 when (val validation = LocalBackupValidator.validate(document)) {
@@ -71,8 +68,18 @@ class LocalBackupCoordinator
                     is BackupValidationResult.Invalid -> return RestoreOutcome.InvalidBackup(validation.reason)
                 }
 
+            replaceLocalData(document)?.let { return it }
+            applyRestoredSettings(document.settings)?.let { return it }
+            return RestoreOutcome.Success(summary)
+        }
+
+        // Intentional DB fault-isolation boundary: CancellationException is rethrown and fatal Errors
+        // propagate, while storage failures log a non-secret DEGRADED event and return Failure.
+        @Suppress("TooGenericExceptionCaught")
+        private suspend fun replaceLocalData(document: LocalBackupDocument): RestoreOutcome.Failure? =
             try {
                 localBackupStore.replaceAll(document)
+                null
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -80,13 +87,14 @@ class LocalBackupCoordinator
                     LOG_TAG,
                     "status=\"DEGRADED\" event=\"backup_restore_db_failed\" cause=\"${e::class.simpleName}\"",
                 )
-                return RestoreOutcome.Failure(
-                    "Restore failed and existing local data was kept intact.",
-                )
+                RestoreOutcome.Failure("Restore failed and existing local data was kept intact.")
             }
 
+        // Intentional settings/scheduler fault-isolation boundary: CancellationException is rethrown and
+        // fatal Errors propagate, while post-DB settings failures log DEGRADED and return Failure.
+        @Suppress("TooGenericExceptionCaught")
+        private fun applyRestoredSettings(restoredSettings: BackupSettings): RestoreOutcome.Failure? =
             try {
-                val restoredSettings = document.settings
                 val modelResult =
                     modelSettingsRepository.saveSettings(
                         standardModelId = restoredSettings.standardModelId,
@@ -97,22 +105,23 @@ class LocalBackupCoordinator
                         LOG_TAG,
                         "status=\"DEGRADED\" event=\"backup_restore_model_settings_failed\"",
                     )
-                    return RestoreOutcome.Failure(
+                    RestoreOutcome.Failure(
                         "Local data was restored, but model settings could not be applied.",
                     )
-                }
-
-                val reminderSettings =
-                    ReminderSettings(
-                        enabled = restoredSettings.reminderEnabled,
-                        hour = restoredSettings.reminderHour,
-                        minute = restoredSettings.reminderMinute,
-                    )
-                reminderSettingsRepository.saveReminderSettings(reminderSettings)
-                if (reminderSettings.enabled) {
-                    dailyReminderScheduler.scheduleNext(reminderSettings)
                 } else {
-                    dailyReminderScheduler.cancel()
+                    val reminderSettings =
+                        ReminderSettings(
+                            enabled = restoredSettings.reminderEnabled,
+                            hour = restoredSettings.reminderHour,
+                            minute = restoredSettings.reminderMinute,
+                        )
+                    reminderSettingsRepository.saveReminderSettings(reminderSettings)
+                    if (reminderSettings.enabled) {
+                        dailyReminderScheduler.scheduleNext(reminderSettings)
+                    } else {
+                        dailyReminderScheduler.cancel()
+                    }
+                    null
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -121,13 +130,10 @@ class LocalBackupCoordinator
                     LOG_TAG,
                     "status=\"DEGRADED\" event=\"backup_restore_settings_failed\" cause=\"${e::class.simpleName}\"",
                 )
-                return RestoreOutcome.Failure(
+                RestoreOutcome.Failure(
                     "Local data was restored, but settings or reminder schedule could not be updated.",
                 )
             }
-
-            return RestoreOutcome.Success(summary)
-        }
 
         suspend fun exportPlainTextDiary(): String {
             val (entries, reviews) = localBackupStore.readEntriesAndReviews()
