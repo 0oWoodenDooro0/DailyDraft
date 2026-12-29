@@ -1,6 +1,7 @@
 package com.dailydraft.app.ui.journal
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,16 +13,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dailydraft.app.domain.journal.JournalDateRange
 import com.dailydraft.app.domain.model.DiaryEntry
 import com.dailydraft.app.domain.model.ReviewStatus
 import java.time.Instant
@@ -57,6 +63,10 @@ fun JournalRoute(
         onNewEntry = { onOpenEditor(null) },
         onEntryClick = { entryId -> onOpenEditor(entryId) },
         onReviewClick = onOpenReview,
+        onQueryChange = viewModel::setQuery,
+        onStatusFilterChange = viewModel::setStatus,
+        onDateRangeChange = viewModel::setDateRange,
+        onClearFilters = viewModel::clearFilters,
         modifier = modifier,
     )
 }
@@ -68,6 +78,10 @@ fun JournalScreen(
     onContinueTodayDraft: () -> Unit,
     onNewEntry: () -> Unit,
     onEntryClick: (Long) -> Unit,
+    onQueryChange: (String) -> Unit = {},
+    onStatusFilterChange: (ReviewStatus?) -> Unit = {},
+    onDateRangeChange: (JournalDateRange) -> Unit = {},
+    onClearFilters: () -> Unit = {},
     modifier: Modifier = Modifier,
     onReviewClick: (Long) -> Unit = {},
 ) {
@@ -111,6 +125,62 @@ fun JournalScreen(
                 )
             }
 
+            item(key = "search_field") {
+                OutlinedTextField(
+                    value = uiState.filter.query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    placeholder = { Text("Search entries") },
+                    label = { Text("Search journal") },
+                )
+            }
+
+            item(key = "status_filter_chips") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = uiState.filter.status == null,
+                        onClick = { onStatusFilterChange(null) },
+                        label = { Text("All") },
+                    )
+                    StatusChipLabels.forEach { (status, label) ->
+                        FilterChip(
+                            selected = uiState.filter.status == status,
+                            onClick = { onStatusFilterChange(status) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+
+            item(key = "date_range_chips") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    JournalDateRange.options.forEach { range ->
+                        FilterChip(
+                            selected = uiState.filter.dateRange == range,
+                            onClick = { onDateRangeChange(range) },
+                            label = { Text(JournalDateRange.labelOf(range)) },
+                        )
+                    }
+                }
+            }
+
             if (uiState.entries.isNotEmpty()) {
                 item(key = "history_header") {
                     Text(
@@ -130,6 +200,10 @@ fun JournalScreen(
                         onClick = { onEntryClick(entry.id) },
                         onReviewClick = { onReviewClick(entry.id) },
                     )
+                }
+            } else if (uiState.hasNoMatches) {
+                item(key = "no_matching_entries") {
+                    NoMatchingEntriesState(onClearFilters = onClearFilters)
                 }
             } else if (!uiState.isLoading) {
                 item(key = "empty_state") {
@@ -162,6 +236,45 @@ fun JournalScreen(
         }
     }
 }
+
+@Composable
+private fun NoMatchingEntriesState(onClearFilters: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "No matching entries",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "No entries match your current search and filters.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        TextButton(onClick = onClearFilters) {
+            Text("Clear filters")
+        }
+    }
+}
+
+private val StatusChipLabels: List<Pair<ReviewStatus, String>> = listOf(
+    ReviewStatus.DRAFT to "Draft",
+    ReviewStatus.PENDING_REVIEW to "Pending",
+    ReviewStatus.REVIEWED to "Reviewed",
+    ReviewStatus.REVIEW_FAILED to "Failed",
+)
 
 @Composable
 private fun TodayDraftCard(

@@ -7,10 +7,12 @@ import com.dailydraft.app.data.local.converter.DatabaseConverters
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
+import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.data.local.entity.DiaryEntryEntity
 import com.dailydraft.app.data.local.entity.ReviewEntity
 import com.dailydraft.app.data.local.entity.VocabularyItemEntity
 import com.dailydraft.app.data.local.entity.VocabularyUsageEntity
+import com.dailydraft.app.data.local.entity.WeeklyMistakeDigestEntity
 
 @Database(
     entities = [
@@ -18,8 +20,9 @@ import com.dailydraft.app.data.local.entity.VocabularyUsageEntity
         ReviewEntity::class,
         VocabularyItemEntity::class,
         VocabularyUsageEntity::class,
+        WeeklyMistakeDigestEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)
@@ -27,6 +30,7 @@ abstract class DailyDraftDatabase : RoomDatabase() {
     abstract fun diaryEntryDao(): DiaryEntryDao
     abstract fun reviewDao(): ReviewDao
     abstract fun vocabularyDao(): VocabularyDao
+    abstract fun weeklyDigestDao(): WeeklyDigestDao
 
     companion object {
         const val DATABASE_NAME: String = "daily_draft.db"

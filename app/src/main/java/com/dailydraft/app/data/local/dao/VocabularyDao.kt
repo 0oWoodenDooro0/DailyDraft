@@ -22,6 +22,9 @@ interface VocabularyDao {
     @Query("SELECT * FROM vocabulary_items ORDER BY practice_count ASC, created_at ASC, id ASC")
     suspend fun getAllItemsOrderedByPractice(): List<VocabularyItemEntity>
 
+    @Query("SELECT * FROM vocabulary_items ORDER BY created_at ASC, id ASC")
+    suspend fun getAllItems(): List<VocabularyItemEntity>
+
     @Query("SELECT * FROM vocabulary_items WHERE id = :id")
     suspend fun getItemById(id: Long): VocabularyItemEntity?
 
@@ -30,6 +33,9 @@ interface VocabularyDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertItemIgnore(item: VocabularyItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertItems(items: List<VocabularyItemEntity>)
 
     @Query("UPDATE vocabulary_items SET stage = :stage WHERE id = :id")
     suspend fun updateStage(id: Long, stage: MasteryStage)
@@ -48,8 +54,17 @@ interface VocabularyDao {
     @Query("DELETE FROM vocabulary_items WHERE id = :id")
     suspend fun deleteItemById(id: Long)
 
+    @Query("DELETE FROM vocabulary_items")
+    suspend fun deleteAllItems()
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertUsageIgnore(usage: VocabularyUsageEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertUsages(usages: List<VocabularyUsageEntity>)
+
+    @Query("DELETE FROM vocabulary_usage")
+    suspend fun deleteAllUsages()
 
     @Transaction
     suspend fun recordUsageIfFirstForEntry(
@@ -68,6 +83,9 @@ interface VocabularyDao {
         recordPracticeAndPromoteIfNew(id = vocabItemId, practicedAt = practicedAt)
         return true
     }
+
+    @Query("SELECT * FROM vocabulary_usage ORDER BY vocab_item_id ASC, entry_id ASC")
+    suspend fun getAllUsages(): List<VocabularyUsageEntity>
 
     @Query("SELECT * FROM vocabulary_usage WHERE entry_id = :entryId")
     suspend fun getUsagesForEntry(entryId: Long): List<VocabularyUsageEntity>

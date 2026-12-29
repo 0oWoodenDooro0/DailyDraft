@@ -121,6 +121,33 @@ class RoomReviewRepositoryTest {
     }
 
     @Test
+    fun observeAllReviewsReturnsAllReviewsOrderedByCreatedAtDescThenIdDesc() = runTest {
+        val entryA = journalRepository.createEntry("Entry A.", 1_000L)!!
+        val entryB = journalRepository.createEntry("Entry B.", 2_000L)!!
+
+        val first = reviewRepository.saveReview(minimalReview(entryA.id, createdAt = 2_000L))
+        val tieSecond = reviewRepository.saveReview(minimalReview(entryB.id, createdAt = 3_000L))
+        val tieThird = reviewRepository.saveReview(minimalReview(entryA.id, createdAt = 3_000L))
+
+        val all = reviewRepository.observeAllReviews().first()
+        assertEquals(listOf(tieThird.id, tieSecond.id, first.id), all.map { it.id })
+    }
+
+    private fun minimalReview(entryId: Long, createdAt: Long) = Review(
+        entryId = entryId,
+        reviewedTextSnapshot = "Snapshot.",
+        depth = ReviewDepth.STANDARD,
+        modelId = "gemini-3.5-flash-lite",
+        grammarBand = 6.5,
+        lexicalBand = 6.5,
+        corrections = emptyList(),
+        vocabularyUpgrades = emptyList(),
+        naturalRewrite = "Rewrite.",
+        dailyFocus = "Focus.",
+        createdAt = createdAt,
+    )
+
+    @Test
     fun getEntriesByStatusReturnsOnlyMatchingPendingEntries() = runTest {
         val draft = journalRepository.createEntry("Still drafting.", 1_000L)!!
         val pendingA = journalRepository.createEntry("Waiting offline A.", 2_000L)!!

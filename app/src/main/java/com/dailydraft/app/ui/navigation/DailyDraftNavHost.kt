@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -23,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.dailydraft.app.domain.model.ReviewDepth
 import com.dailydraft.app.ui.editor.EditorRoute
+import com.dailydraft.app.ui.insights.InsightsRoute
 import com.dailydraft.app.ui.journal.JournalRoute
 import com.dailydraft.app.ui.review.ReviewRoute
 import com.dailydraft.app.ui.settings.SettingsRoute
@@ -37,6 +39,7 @@ private data class TopLevelDestination(
 private val TopLevelDestinations = listOf(
     TopLevelDestination(Route.Journal, "Journal", Icons.Outlined.EditNote),
     TopLevelDestination(Route.Vocab, "Vocab", Icons.Outlined.Book),
+    TopLevelDestination(Route.Insights, "Insights", Icons.Outlined.Insights),
     TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
 )
 
@@ -94,6 +97,9 @@ fun DailyDraftNavHost(
                         navController.navigate(Route.Editor(entryId = entryId))
                     },
                 )
+            }
+            composable<Route.Insights> {
+                InsightsRoute()
             }
             composable<Route.Settings> {
                 SettingsRoute()

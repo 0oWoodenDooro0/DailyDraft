@@ -1,5 +1,11 @@
 package com.dailydraft.app.ui.settings
 
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,12 +20,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,19 +44,29 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dailydraft.app.data.work.hasPostNotificationsPermission
 import com.dailydraft.app.domain.model.ReviewSettings
 
 @Composable
@@ -53,6 +75,44 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.onReminderEnabledChanged(true)
+        } else {
+            viewModel.onReminderPermissionDenied()
+        }
+    }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onExportBackup(uri.toString())
+        }
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onBackupFileSelectedForRestore(uri.toString())
+        }
+    }
+    val exportDiaryTextLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onExportPlainTextDiary(uri.toString())
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onNotificationPermissionStatusChanged(
+            isGranted = hasPostNotificationsPermission(context),
+        )
+    }
+
     SettingsScreen(
         uiState = uiState,
         onApiKeyInputChanged = viewModel::onApiKeyInputChanged,
@@ -64,6 +124,29 @@ fun SettingsRoute(
         onSaveModels = viewModel::onSaveModels,
         onResetModelsToDefaults = viewModel::onResetModelsToDefaults,
         onTestConnection = viewModel::onTestConnection,
+        onReminderToggle = { enabled ->
+            if (!enabled) {
+                viewModel.onReminderEnabledChanged(false)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !hasPostNotificationsPermission(context)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.onReminderEnabledChanged(true)
+            }
+        },
+        onReminderTimeChanged = viewModel::onReminderTimeChanged,
+        onExportBackupClick = {
+            exportBackupLauncher.launch(viewModel.suggestedBackupFileName())
+        },
+        onRestoreBackupClick = {
+            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
+        onExportDiaryTextClick = {
+            exportDiaryTextLauncher.launch(viewModel.suggestedDiaryTextFileName())
+        },
+        onConfirmRestore = viewModel::onConfirmRestore,
+        onDismissRestorePreview = viewModel::onDismissRestorePreview,
         modifier = modifier,
     )
 }
@@ -81,6 +164,13 @@ fun SettingsScreen(
     onSaveModels: () -> Unit,
     onResetModelsToDefaults: () -> Unit,
     onTestConnection: () -> Unit,
+    onReminderToggle: (Boolean) -> Unit,
+    onReminderTimeChanged: (hour: Int, minute: Int) -> Unit,
+    onExportBackupClick: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
+    onExportDiaryTextClick: () -> Unit,
+    onConfirmRestore: () -> Unit,
+    onDismissRestorePreview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -120,9 +210,30 @@ fun SettingsScreen(
                 onTestConnection = onTestConnection,
             )
 
+            DailyReminderCard(
+                uiState = uiState,
+                onReminderToggle = onReminderToggle,
+                onReminderTimeChanged = onReminderTimeChanged,
+            )
+
+            DataAndBackupCard(
+                uiState = uiState,
+                onExportBackupClick = onExportBackupClick,
+                onRestoreBackupClick = onRestoreBackupClick,
+                onExportDiaryTextClick = onExportDiaryTextClick,
+            )
+
             PrivacyNote()
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    uiState.pendingRestorePreview?.let { preview ->
+        RestoreConfirmationDialog(
+            preview = preview,
+            onConfirm = onConfirmRestore,
+            onDismiss = onDismissRestorePreview,
+        )
     }
 }
 
@@ -363,6 +474,299 @@ private fun ConnectionTestCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DailyReminderCard(
+    uiState: SettingsUiState,
+    onReminderToggle: (Boolean) -> Unit,
+    onReminderTimeChanged: (hour: Int, minute: Int) -> Unit,
+) {
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Daily Reminder",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Daily writing reminder",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Only reminds you if you haven't written today",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.reminderEnabled,
+                    onCheckedChange = onReminderToggle,
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showTimePicker = true },
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Reminder time",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        text = uiState.reminderTimeFormatted,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            if (uiState.showReminderPermissionWarning) {
+                FeedbackBanner(
+                    feedback = SettingsFeedback(
+                        message = "Notifications are blocked in Android settings — enable them to receive daily reminders.",
+                        tone = FeedbackTone.ERROR,
+                    ),
+                )
+            }
+
+            uiState.reminderFeedback?.let { feedback ->
+                FeedbackBanner(feedback = feedback)
+            }
+        }
+    }
+
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = uiState.reminderHour,
+            initialMinute = uiState.reminderMinute,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text(text = "Reminder time") },
+            text = {
+                TimePicker(state = timePickerState)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showTimePicker = false
+                        onReminderTimeChanged(timePickerState.hour, timePickerState.minute)
+                    },
+                ) {
+                    Text(text = "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text(text = "Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DataAndBackupCard(
+    uiState: SettingsUiState,
+    onExportBackupClick: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
+    onExportDiaryTextClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Backup,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Data & Backup",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+
+            Text(
+                text = "Export all entries, reviews, vocabulary, weekly digests, and preferences as JSON, or save your diary as plain text. Your Gemini API key is never included in backups.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Button(
+                onClick = onExportBackupClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Backup,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Export Local Backup (.json)")
+            }
+
+            OutlinedButton(
+                onClick = onRestoreBackupClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Restore from Backup (.json)")
+            }
+
+            OutlinedButton(
+                onClick = onExportDiaryTextClick,
+                enabled = !uiState.isBackupBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Export Diary as Text (.txt)")
+            }
+
+            if (uiState.isBackupBusy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = "Processing file...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            uiState.backupFeedback?.let { feedback ->
+                FeedbackBanner(feedback = feedback)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestoreConfirmationDialog(
+    preview: BackupRestorePreview,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val summary = preview.summary
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Restore local backup?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "This backup contains:",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(text = "Diary entries: ${summary.entryCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Reviews: ${summary.reviewCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Vocabulary items: ${summary.vocabularyCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(text = "Weekly digests: ${summary.weeklyDigestCount}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    text = "All existing local data will be replaced atomically. Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text(text = "Replace & Restore")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        },
+    )
 }
 
 @Composable
