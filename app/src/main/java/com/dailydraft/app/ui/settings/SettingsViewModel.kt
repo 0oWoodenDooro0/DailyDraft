@@ -558,56 +558,51 @@ class SettingsViewModel
                         backupFeedback = null,
                     )
                 }
-                when (val outcome = localBackupCoordinator.confirmRestore(preview.document)) {
-                    is RestoreOutcome.Success -> {
-                        val restoredModels = modelSettingsRepository.getSettings()
-                        val restoredReminder = reminderSettingsRepository.getReminderSettings()
-                        _uiState.update {
-                            it.copy(
-                                isBackupBusy = false,
-                                standardModelId = restoredModels.standardModelId,
-                                deeperModelId = restoredModels.deeperModelId,
-                                reminderEnabled = restoredReminder.enabled,
-                                reminderHour = restoredReminder.hour,
-                                reminderMinute = restoredReminder.minute,
-                                backupFeedback =
-                                    SettingsFeedback(
-                                        message =
-                                            "Restored ${outcome.summary.entryCount} entries, " +
-                                                "${outcome.summary.reviewCount} reviews, " +
-                                                "${outcome.summary.vocabularyCount} vocabulary items, and " +
-                                                "${outcome.summary.weeklyDigestCount} weekly digests. " +
-                                                "Your existing API key was kept unchanged.",
-                                        tone = FeedbackTone.SUCCESS,
-                                    ),
+                val outcome = localBackupCoordinator.confirmRestore(preview.document)
+                val feedback =
+                    when (outcome) {
+                        is RestoreOutcome.Success -> {
+                            SettingsFeedback(
+                                message =
+                                    "Restored ${outcome.summary.entryCount} entries, " +
+                                        "${outcome.summary.reviewCount} reviews, " +
+                                        "${outcome.summary.vocabularyCount} vocabulary items, and " +
+                                        "${outcome.summary.weeklyDigestCount} weekly digests. " +
+                                        "Your existing API key was kept unchanged.",
+                                tone = FeedbackTone.SUCCESS,
+                            )
+                        }
+
+                        is RestoreOutcome.InvalidBackup -> {
+                            SettingsFeedback(
+                                message = outcome.errorMessage,
+                                tone = FeedbackTone.ERROR,
+                            )
+                        }
+
+                        is RestoreOutcome.Failure -> {
+                            SettingsFeedback(
+                                message = outcome.errorMessage,
+                                tone = FeedbackTone.ERROR,
                             )
                         }
                     }
 
-                    is RestoreOutcome.InvalidBackup -> {
-                        _uiState.update {
-                            it.copy(
-                                isBackupBusy = false,
-                                backupFeedback =
-                                    SettingsFeedback(
-                                        message = outcome.errorMessage,
-                                        tone = FeedbackTone.ERROR,
-                                    ),
-                            )
-                        }
-                    }
-
-                    is RestoreOutcome.Failure -> {
-                        _uiState.update {
-                            it.copy(
-                                isBackupBusy = false,
-                                backupFeedback =
-                                    SettingsFeedback(
-                                        message = outcome.errorMessage,
-                                        tone = FeedbackTone.ERROR,
-                                    ),
-                            )
-                        }
+                if (outcome is RestoreOutcome.InvalidBackup) {
+                    _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
+                } else {
+                    val currentModels = modelSettingsRepository.getSettings()
+                    val currentReminder = reminderSettingsRepository.getReminderSettings()
+                    _uiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            standardModelId = currentModels.standardModelId,
+                            deeperModelId = currentModels.deeperModelId,
+                            reminderEnabled = currentReminder.enabled,
+                            reminderHour = currentReminder.hour,
+                            reminderMinute = currentReminder.minute,
+                            backupFeedback = feedback,
+                        )
                     }
                 }
             }
