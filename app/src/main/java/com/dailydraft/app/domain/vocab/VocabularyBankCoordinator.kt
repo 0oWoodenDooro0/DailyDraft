@@ -119,8 +119,12 @@ class VocabularyBankCoordinator(
         return initialResult.copy(entry = finalEntry)
     }
 
-    suspend fun enrichPendingLookups(): VocabularyEnrichmentResult {
-        val pending = vocabularyRepository.getAll().filter { it.lookupStatus == LookupStatus.PENDING }
+    suspend fun enrichPendingLookups(targetNormalizedWords: Set<String>? = null): VocabularyEnrichmentResult {
+        val pending =
+            vocabularyRepository.getAll().filter { entry ->
+                entry.lookupStatus == LookupStatus.PENDING &&
+                    (targetNormalizedWords == null || entry.normalizedWord in targetNormalizedWords)
+            }
         if (pending.isEmpty()) return VocabularyEnrichmentResult.NothingPending
 
         val apiKey = apiKeyStore.getApiKey()?.trim().orEmpty()

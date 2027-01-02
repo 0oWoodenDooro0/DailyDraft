@@ -32,6 +32,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.ui.components.AdaptiveDifficultyStrip
+import com.dailydraft.app.ui.components.McqVocabActions
+import com.dailydraft.app.ui.components.McqVocabFeedbackBanner
 
 @Composable
 fun TodayRoute(
@@ -78,6 +80,7 @@ fun TodayRoute(
         onConfirmRegenerate = viewModel::onConfirmRegenerate,
         onDismissRegenerateDialog = viewModel::onDismissRegenerateDialog,
         onDismissError = viewModel::onDismissError,
+        vocabActions = viewModel.vocabActions.toActions(uiState.bankedEntriesByKey),
         modifier = modifier,
     )
 }
@@ -99,6 +102,7 @@ fun TodayScreen(
     onConfirmRegenerate: () -> Unit,
     onDismissRegenerateDialog: () -> Unit,
     onDismissError: () -> Unit,
+    vocabActions: McqVocabActions = McqVocabActions(),
     modifier: Modifier = Modifier,
 ) {
     if (uiState.showRegenerateConfirmDialog) {
@@ -145,6 +149,7 @@ fun TodayScreen(
                     onSubmitTranslation = onSubmitTranslation,
                     onRevealSelfCheck = onRevealSelfCheck,
                     onDismissError = onDismissError,
+                    vocabActions = vocabActions,
                 )
             }
         }
@@ -220,6 +225,7 @@ private fun TodayBodyContent(
     onSubmitTranslation: () -> Unit,
     onRevealSelfCheck: () -> Unit,
     onDismissError: () -> Unit,
+    vocabActions: McqVocabActions,
 ) {
     when (val loadState = uiState.loadState) {
         TodayLoadState.Loading -> {
@@ -252,6 +258,7 @@ private fun TodayBodyContent(
                 onSubmitTranslation = onSubmitTranslation,
                 onRevealSelfCheck = onRevealSelfCheck,
                 onDismissError = onDismissError,
+                vocabActions = vocabActions,
             )
         }
     }
@@ -270,6 +277,7 @@ private fun TodayReadyContent(
     onSubmitTranslation: () -> Unit,
     onRevealSelfCheck: () -> Unit,
     onDismissError: () -> Unit,
+    vocabActions: McqVocabActions,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -277,6 +285,12 @@ private fun TodayReadyContent(
     ) {
         uiState.actionErrorMessage?.let { message ->
             ActionErrorBanner(message = message, onDismiss = onDismissError)
+        }
+        uiState.vocabFeedbackMessage?.let { message ->
+            McqVocabFeedbackBanner(
+                message = message,
+                onDismiss = vocabActions.onDismissFeedback,
+            )
         }
         StepProgressBar(
             quiz = quiz,
@@ -328,6 +342,7 @@ private fun TodayReadyContent(
                     onSelectOption = { optionIndex ->
                         onSelectOption(question.index, optionIndex)
                     },
+                    vocabActions = vocabActions,
                 )
             }
             StepNavigationBar(

@@ -380,11 +380,42 @@ class VocabularyBankCoordinatorTest {
             val failed = coordinator.enrichPendingLookups()
             assertEquals(VocabularyEnrichmentResult.Failed(QuizAiError.ServiceUnavailable), failed)
             assertNotNull(repository.getByNormalizedWord("alleviate"))
+
+            // Targeted enrichment only requests matching pending words
+            val pending3 =
+                VocabularyEntry(
+                    normalizedWord = "ubiquitous",
+                    displayWord = "ubiquitous",
+                    masteryState = MasteryState.UNFAMILIAR,
+                    lookupStatus = LookupStatus.PENDING,
+                    intervalDays = 1,
+                    nextReviewDate = "2027-01-02",
+                    createdAt = 10L,
+                    updatedAt = 10L,
+                )
+            repository.upsert(pending3)
+            aiClient.nextLookupResult =
+                QuizAiResult.Success(
+                    listOf(VocabularyLookupItem("ubiquitous", "adj.", "無所不在的", "ubiquitous technology")),
+                )
+            val targeted = coordinator.enrichPendingLookups(setOf("ubiquitous"))
+            assertEquals(
+                VocabularyEnrichmentResult.Completed(
+                    requestedCount = 1,
+                    enrichedCount = 1,
+                    remainingPendingCount = 1,
+                ),
+                targeted,
+            )
+            assertEquals(listOf("ubiquitous"), aiClient.lastLookupWords)
+            assertEquals(LookupStatus.READY, repository.getByNormalizedWord("ubiquitous")!!.lookupStatus)
+            assertEquals(LookupStatus.PENDING, repository.getByNormalizedWord("alleviate")!!.lookupStatus)
         }
 
     private class FakeQuizAiClient : QuizAiClient {
         var lookupCalls: Int = 0
         var lastLookupModelId: String? = null
+        var lastLookupWords: List<String> = emptyList()
         var nextLookupResult: QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
 
         override suspend fun generateDailyQuiz(
@@ -410,6 +441,7 @@ class VocabularyBankCoordinatorTest {
         ): QuizAiResult<List<VocabularyLookupItem>> {
             lookupCalls++
             lastLookupModelId = modelId
+            lastLookupWords = words
             return nextLookupResult
         }
 

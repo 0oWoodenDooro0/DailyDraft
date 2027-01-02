@@ -3,6 +3,7 @@ package com.dailydraft.app.domain.quiz
 import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.CategoryDifficultySnapshot
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
@@ -104,6 +105,24 @@ class CategoryDifficultyCoordinator(
                 updatedAt = completedAtMillis,
             )
         categoryDifficultyRepository.upsertAll(nextStates)
+    }
+
+    suspend fun revertVocabularyStepUpForQuizIfNeeded(
+        quiz: DailyQuiz,
+        questionCategory: QuestionCategory,
+        todayDateKey: String,
+    ) {
+        val completedAt = quiz.completedAt ?: return
+        if (questionCategory != QuestionCategory.VOCABULARY || quiz.dateKey != todayDateKey) return
+        val existing = categoryDifficultyRepository.getAll()
+        if (existing.isEmpty()) return
+        val reverted =
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = existing,
+                completedAtMillis = completedAt,
+                updatedAt = clock.millis(),
+            ) ?: return
+        categoryDifficultyRepository.upsertAll(reverted)
     }
 
     private suspend fun ensureInitializedLocked(targetBand: TargetBand): List<CategoryDifficulty> {

@@ -430,6 +430,72 @@ class AdaptiveDifficultyCalculatorTest {
         assertTrue(decodedQuiz.targetVocabularyWords.isEmpty())
     }
 
+    @Test
+    fun revertVocabularyStepUpIfEligibleRevertsOnlyEligibleSteppedUpVocabularyState() {
+        val steppedUp =
+            QuestionCategory.entries.map { category ->
+                CategoryDifficulty(
+                    category = category,
+                    currentBand =
+                        if (category ==
+                            QuestionCategory.VOCABULARY
+                        ) {
+                            AdaptiveBand.BAND_7_0
+                        } else {
+                            AdaptiveBand.BAND_7_5
+                        },
+                    consecutiveHighScoreCount = if (category == QuestionCategory.VOCABULARY) 0 else 1,
+                    lastScorePercent = 100,
+                    lastDelta = DifficultyDelta.STEPPED_UP,
+                    updatedAt = 1_000L,
+                )
+            }
+
+        val reverted =
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = steppedUp,
+                completedAtMillis = 1_000L,
+                updatedAt = 1_050L,
+            )!!
+        val vocab = reverted.first { it.category == QuestionCategory.VOCABULARY }
+        assertEquals(AdaptiveBand.BAND_6_5, vocab.currentBand)
+        assertEquals(DifficultyDelta.HELD, vocab.lastDelta)
+        assertEquals(0, vocab.consecutiveHighScoreCount)
+        assertEquals(1_050L, vocab.updatedAt)
+        val grammar = reverted.first { it.category == QuestionCategory.GRAMMAR }
+        assertEquals(AdaptiveBand.BAND_7_5, grammar.currentBand)
+        assertEquals(DifficultyDelta.STEPPED_UP, grammar.lastDelta)
+
+        // Not eligible when already HELD (e.g., manual reset or already reverted)
+        assertNull(
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = reverted,
+                completedAtMillis = 1_000L,
+                updatedAt = 1_100L,
+            ),
+        )
+        // Not eligible when updatedAt is older than completedAtMillis
+        assertNull(
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = steppedUp,
+                completedAtMillis = 2_000L,
+                updatedAt = 2_050L,
+            ),
+        )
+        // Not eligible when already at floor 5.0
+        val atFloor =
+            steppedUp.map {
+                if (it.category == QuestionCategory.VOCABULARY) it.copy(currentBand = AdaptiveBand.BAND_5_0) else it
+            }
+        assertNull(
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = atFloor,
+                completedAtMillis = 1_000L,
+                updatedAt = 1_050L,
+            ),
+        )
+    }
+
     private fun quizWithCategoryScore(
         category: QuestionCategory,
         correct: Int,

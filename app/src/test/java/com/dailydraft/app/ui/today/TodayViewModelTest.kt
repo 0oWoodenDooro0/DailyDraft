@@ -5,6 +5,9 @@ import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DifficultyDelta
 import com.dailydraft.app.domain.model.FocusArea
+import com.dailydraft.app.domain.model.LookupStatus
+import com.dailydraft.app.domain.model.MasteryState
+import com.dailydraft.app.domain.model.McqKeyVocabulary
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
@@ -18,6 +21,7 @@ import com.dailydraft.app.domain.model.VocabularyEntry
 import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
+import com.dailydraft.app.domain.quiz.QuestionVocabularyCoordinator
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
 import com.dailydraft.app.domain.quiz.QuizGenerationContext
@@ -65,6 +69,9 @@ class TodayViewModelTest {
     private lateinit var repository: FakeDailyQuizRepository
     private lateinit var difficultyRepository: FakeCategoryDifficultyRepository
     private lateinit var difficultyCoordinator: CategoryDifficultyCoordinator
+    private lateinit var vocabularyRepository: FakeVocabularyRepository
+    private lateinit var vocabularyBankCoordinator: VocabularyBankCoordinator
+    private lateinit var questionVocabularyCoordinator: QuestionVocabularyCoordinator
     private lateinit var settingsRepository: FakeQuizSettingsRepository
     private lateinit var apiKeyStore: FakeApiKeyStore
     private lateinit var aiClient: FakeQuizAiClient
@@ -76,6 +83,7 @@ class TodayViewModelTest {
         Dispatchers.setMain(testDispatcher)
         repository = FakeDailyQuizRepository()
         difficultyRepository = FakeCategoryDifficultyRepository()
+        vocabularyRepository = FakeVocabularyRepository()
         settingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_7_5))
         apiKeyStore = FakeApiKeyStore("AIzaSyTestKey")
         aiClient = FakeQuizAiClient()
@@ -88,20 +96,29 @@ class TodayViewModelTest {
                 transactionRunner = TransactionRunner.Direct,
                 clock = clock,
             )
+        vocabularyBankCoordinator =
+            VocabularyBankCoordinator(
+                vocabularyRepository = vocabularyRepository,
+                transactionRunner = TransactionRunner.Direct,
+                quizAiClient = aiClient,
+                quizSettingsRepository = settingsRepository,
+                apiKeyStore = apiKeyStore,
+                degradedEventLogger = DegradedEventLogger { _, _ -> },
+                clock = clock,
+            )
+        questionVocabularyCoordinator =
+            QuestionVocabularyCoordinator(
+                dailyQuizRepository = repository,
+                categoryDifficultyCoordinator = difficultyCoordinator,
+                vocabularyBankCoordinator = vocabularyBankCoordinator,
+                transactionRunner = TransactionRunner.Direct,
+                clock = clock,
+            )
         coordinator =
             DailyQuizCoordinator(
                 dailyQuizRepository = repository,
                 categoryDifficultyCoordinator = difficultyCoordinator,
-                vocabularyBankCoordinator =
-                    VocabularyBankCoordinator(
-                        vocabularyRepository = FakeVocabularyRepository(),
-                        transactionRunner = TransactionRunner.Direct,
-                        quizAiClient = aiClient,
-                        quizSettingsRepository = settingsRepository,
-                        apiKeyStore = apiKeyStore,
-                        degradedEventLogger = DegradedEventLogger { _, _ -> },
-                        clock = clock,
-                    ),
+                vocabularyBankCoordinator = vocabularyBankCoordinator,
                 quizSettingsRepository = settingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = aiClient,
@@ -119,6 +136,8 @@ class TodayViewModelTest {
         TodayViewModel(
             coordinator = coordinator,
             categoryDifficultyCoordinator = difficultyCoordinator,
+            questionVocabularyCoordinator = questionVocabularyCoordinator,
+            vocabularyBankCoordinator = vocabularyBankCoordinator,
             quizSettingsRepository = settingsRepository,
             clock = clock,
         )
@@ -618,6 +637,89 @@ class TodayViewModelTest {
             assertEquals(AdaptiveBand.BAND_7_0, updatedSnapshot.translationBand)
         }
 
+    @Test
+    fun vocabActionsToggleKeyVocabMultiSelectTokensAndHandleOfflineFallback() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+
+            val firstQuestion =
+                vm.uiState.value.quiz!!
+                    .questions
+                    .first()
+            // Answer Q0 correctly first — unfamiliar mark must still work and keep answer intact
+            vm.onSelectOption(firstQuestion.index, firstQuestion.correctOptionIndex)
+            runCurrent()
+
+            val keyVocab = McqKeyVocabulary("Mitigate", "v.", "減輕", "mitigate risk")
+            vm.vocabActions.toggleKeyVocab(firstQuestion.index, keyVocab)
+            runCurrent()
+
+            val afterKeyMark =
+                vm.uiState.value.quiz!!
+                    .questions
+                    .first()
+            assertEquals(listOf("mitigate"), afterKeyMark.unfamiliarWords)
+            assertEquals(firstQuestion.correctOptionIndex, afterKeyMark.selectedOptionIndex)
+            assertTrue(
+                vm.uiState.value.bankedEntriesByKey
+                    .containsKey("mitigate"),
+            )
+            assertEquals(
+                MasteryState.UNFAMILIAR,
+                vm.uiState.value.bankedEntriesByKey["mitigate"]!!
+                    .masteryState,
+            )
+            assertTrue(
+                vm.uiState.value.vocabFeedbackMessage!!
+                    .contains("mitigate"),
+            )
+
+            // Unmark removes chip without deleting VocabularyEntry
+            vm.vocabActions.toggleKeyVocab(firstQuestion.index, keyVocab)
+            runCurrent()
+            assertTrue(
+                vm.uiState.value.quiz!!
+                    .questions
+                    .first()
+                    .unfamiliarWords
+                    .isEmpty(),
+            )
+            assertTrue(
+                vm.uiState.value.bankedEntriesByKey
+                    .containsKey("mitigate"),
+            )
+
+            // Multi-select capture while offline stores words as PENDING and surfaces feedback
+            aiClient.nextLookupResult = QuizAiResult.Failure(QuizAiError.Offline)
+            vm.vocabActions.markWordsUnfamiliar(firstQuestion.index, listOf("ubiquitous", "pragmatic"))
+            runCurrent()
+            assertEquals(
+                listOf("ubiquitous", "pragmatic"),
+                vm.uiState.value.quiz!!
+                    .questions
+                    .first()
+                    .unfamiliarWords,
+            )
+            assertEquals(
+                LookupStatus.PENDING,
+                vm.uiState.value.bankedEntriesByKey["ubiquitous"]!!
+                    .lookupStatus,
+            )
+            assertEquals(
+                LookupStatus.PENDING,
+                vm.uiState.value.bankedEntriesByKey["pragmatic"]!!
+                    .lookupStatus,
+            )
+            assertTrue(
+                vm.uiState.value.vocabFeedbackMessage!!
+                    .contains("待補釋義"),
+            )
+
+            vm.vocabActions.dismissFeedback()
+            assertNull(vm.uiState.value.vocabFeedbackMessage)
+        }
+
     private fun completedQuiz(
         dateKey: String,
         correctCount: Int,
@@ -777,6 +879,7 @@ class TodayViewModelTest {
         var evalGate: CompletableDeferred<Unit>? = null
         var nextGenerateResult: QuizAiResult<GeneratedDailyQuiz>? = null
         var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
+        var nextLookupResult: QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
 
         override suspend fun generateDailyQuiz(
             context: QuizGenerationContext,
@@ -841,7 +944,7 @@ class TodayViewModelTest {
             targetBand: TargetBand,
             modelId: String,
             apiKey: String,
-        ): QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
+        ): QuizAiResult<List<VocabularyLookupItem>> = nextLookupResult
 
         override suspend fun testConnection(
             modelId: String,

@@ -3,6 +3,7 @@ package com.dailydraft.app.di
 import com.dailydraft.app.data.remote.GeminiQuizClient
 import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
+import com.dailydraft.app.domain.quiz.QuestionVocabularyCoordinator
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
@@ -62,6 +63,23 @@ abstract class QuizModule {
                 dailyQuizRepository = dailyQuizRepository,
                 categoryDifficultyRepository = categoryDifficultyRepository,
                 quizSettingsRepository = quizSettingsRepository,
+                transactionRunner = transactionRunner,
+                clock = clock,
+            )
+
+        @Provides
+        @Singleton
+        fun provideQuestionVocabularyCoordinator(
+            dailyQuizRepository: DailyQuizRepository,
+            categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
+            vocabularyBankCoordinator: VocabularyBankCoordinator,
+            transactionRunner: TransactionRunner,
+            clock: Clock,
+        ): QuestionVocabularyCoordinator =
+            QuestionVocabularyCoordinator(
+                dailyQuizRepository = dailyQuizRepository,
+                categoryDifficultyCoordinator = categoryDifficultyCoordinator,
+                vocabularyBankCoordinator = vocabularyBankCoordinator,
                 transactionRunner = transactionRunner,
                 clock = clock,
             )

@@ -32,6 +32,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DailyResultSummary
+import com.dailydraft.app.ui.components.McqVocabActions
+import com.dailydraft.app.ui.components.McqVocabFeedbackBanner
 import com.dailydraft.app.ui.today.DailyResultSummarySection
 import com.dailydraft.app.ui.today.McqQuestionCard
 import com.dailydraft.app.ui.today.QuizStatusBadge
@@ -58,6 +60,7 @@ fun HistoryDetailRoute(
     HistoryDetailScreen(
         uiState = uiState,
         onBack = onBack,
+        vocabActions = viewModel.vocabActions.toActions(uiState.bankedEntriesByKey),
         modifier = modifier,
     )
 }
@@ -67,6 +70,7 @@ fun HistoryDetailRoute(
 fun HistoryDetailScreen(
     uiState: HistoryDetailUiState,
     onBack: () -> Unit,
+    vocabActions: McqVocabActions = McqVocabActions(),
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -101,6 +105,8 @@ fun HistoryDetailScreen(
     ) { innerPadding ->
         HistoryDetailBody(
             loadState = uiState.loadState,
+            vocabFeedbackMessage = uiState.vocabFeedbackMessage,
+            vocabActions = vocabActions,
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -112,6 +118,8 @@ fun HistoryDetailScreen(
 @Composable
 private fun HistoryDetailBody(
     loadState: HistoryDetailLoadState,
+    vocabFeedbackMessage: String?,
+    vocabActions: McqVocabActions,
     modifier: Modifier = Modifier,
 ) {
     when (loadState) {
@@ -146,6 +154,8 @@ private fun HistoryDetailBody(
             HistoryDetailContent(
                 quiz = loadState.quiz,
                 dailyResultSummary = loadState.dailyResultSummary,
+                vocabFeedbackMessage = vocabFeedbackMessage,
+                vocabActions = vocabActions,
                 modifier = modifier,
             )
         }
@@ -156,6 +166,8 @@ private fun HistoryDetailBody(
 private fun HistoryDetailContent(
     quiz: DailyQuiz,
     dailyResultSummary: DailyResultSummary?,
+    vocabFeedbackMessage: String?,
+    vocabActions: McqVocabActions,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -163,6 +175,14 @@ private fun HistoryDetailContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (vocabFeedbackMessage != null) {
+            item(key = "detail_vocab_feedback") {
+                McqVocabFeedbackBanner(
+                    message = vocabFeedbackMessage,
+                    onDismiss = vocabActions.onDismissFeedback,
+                )
+            }
+        }
         item(key = "detail_summary") {
             HistoryDetailSummaryCard(quiz = quiz)
         }
@@ -199,6 +219,7 @@ private fun HistoryDetailContent(
                 questionNumber = idx + 1,
                 totalQuestions = quiz.questions.size,
                 readOnly = true,
+                vocabActions = vocabActions,
             )
         }
     }

@@ -1,15 +1,37 @@
 package com.dailydraft.app.ui.history
 
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.FocusArea
+import com.dailydraft.app.domain.model.LookupStatus
+import com.dailydraft.app.domain.model.MasteryState
+import com.dailydraft.app.domain.model.McqKeyVocabulary
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.SkillPillar
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.model.VocabularyEntry
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
+import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
+import com.dailydraft.app.domain.quiz.QuestionVocabularyCoordinator
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.QuizGenerationContext
+import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
+import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
+import com.dailydraft.app.domain.review.TransactionRunner
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -28,17 +50,63 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryDetailViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
+    private val fixedClock: Clock = Clock.fixed(Instant.parse("2027-01-02T09:00:00Z"), ZoneId.of("Asia/Taipei"))
+
     private lateinit var repository: FakeDailyQuizRepository
+    private lateinit var vocabularyRepository: FakeVocabularyRepository
+    private lateinit var aiClient: FakeQuizAiClient
+    private lateinit var vocabularyBankCoordinator: VocabularyBankCoordinator
+    private lateinit var questionVocabularyCoordinator: QuestionVocabularyCoordinator
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         repository = FakeDailyQuizRepository()
+        vocabularyRepository = FakeVocabularyRepository()
+        aiClient = FakeQuizAiClient()
+        val settingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_8_0))
+        val apiKeyStore = FakeApiKeyStore("AIzaSyTestKey")
+        val difficultyCoordinator =
+            CategoryDifficultyCoordinator(
+                dailyQuizRepository = repository,
+                categoryDifficultyRepository = FakeCategoryDifficultyRepository(),
+                quizSettingsRepository = settingsRepository,
+                transactionRunner = TransactionRunner.Direct,
+                clock = fixedClock,
+            )
+        vocabularyBankCoordinator =
+            VocabularyBankCoordinator(
+                vocabularyRepository = vocabularyRepository,
+                transactionRunner = TransactionRunner.Direct,
+                quizAiClient = aiClient,
+                quizSettingsRepository = settingsRepository,
+                apiKeyStore = apiKeyStore,
+                degradedEventLogger = DegradedEventLogger { _, _ -> },
+                clock = fixedClock,
+            )
+        questionVocabularyCoordinator =
+            QuestionVocabularyCoordinator(
+                dailyQuizRepository = repository,
+                categoryDifficultyCoordinator = difficultyCoordinator,
+                vocabularyBankCoordinator = vocabularyBankCoordinator,
+                transactionRunner = TransactionRunner.Direct,
+                clock = fixedClock,
+            )
     }
+
+    private fun createViewModel(): HistoryDetailViewModel =
+        HistoryDetailViewModel(
+            dailyQuizRepository = repository,
+            questionVocabularyCoordinator = questionVocabularyCoordinator,
+            vocabularyBankCoordinator = vocabularyBankCoordinator,
+        )
 
     @After
     fun tearDown() {
@@ -51,7 +119,7 @@ class HistoryDetailViewModelTest {
             val quiz = sampleQuiz("2027-01-02")
             repository.upsert(quiz)
 
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
 
@@ -68,7 +136,7 @@ class HistoryDetailViewModelTest {
     @Test
     fun switchingDateKeyObservesUpdatedRecord() =
         runTest {
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
             assertTrue(vm.uiState.value.loadState is HistoryDetailLoadState.NotFound)
@@ -105,7 +173,7 @@ class HistoryDetailViewModelTest {
                 )
             repository.upsert(targetQuiz)
 
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
 
@@ -141,7 +209,7 @@ class HistoryDetailViewModelTest {
                 )
             repository.upsert(quiz)
 
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
 
@@ -158,7 +226,7 @@ class HistoryDetailViewModelTest {
             val quiz = sampleQuiz(dateKey = "2027-01-02", correctCount = 5, completedAt = null)
             repository.upsert(quiz)
 
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
 
@@ -188,7 +256,7 @@ class HistoryDetailViewModelTest {
                 )
             repository.upsert(quiz)
 
-            val vm = HistoryDetailViewModel(repository)
+            val vm = createViewModel()
             vm.load("2027-01-02")
             runCurrent()
 
@@ -202,6 +270,58 @@ class HistoryDetailViewModelTest {
             val translationWeakness = summary.weaknesses.firstOrNull { it.pillar == SkillPillar.TRANSLATION }
             assertNotNull(translationWeakness)
             assertNull(translationWeakness!!.focusArea)
+        }
+
+    @Test
+    fun vocabActionsCaptureFromHistoryDetailWithoutMutatingCompletedQuizAndSupportOfflineFallback() =
+        runTest {
+            val quiz = sampleQuiz(dateKey = "2027-01-01", correctCount = 10, completedAt = 200L)
+            repository.upsert(quiz)
+
+            val vm = createViewModel()
+            vm.load("2027-01-01")
+            runCurrent()
+
+            val vocab = McqKeyVocabulary("Resilient", "adj.", "有韌性的", "resilient economy")
+            vm.vocabActions.toggleKeyVocab(0, vocab)
+            runCurrent()
+
+            val ready = vm.uiState.value.loadState as HistoryDetailLoadState.Ready
+            assertEquals(listOf("resilient"), ready.quiz.questions[0].unfamiliarWords)
+            assertEquals(quiz.questions[0].selectedOptionIndex, ready.quiz.questions[0].selectedOptionIndex)
+            assertEquals(200L, ready.quiz.completedAt)
+            assertEquals(
+                MasteryState.UNFAMILIAR,
+                vm.uiState.value.bankedEntriesByKey["resilient"]!!
+                    .masteryState,
+            )
+
+            // Offline multi-select token capture
+            aiClient.nextLookupResult = QuizAiResult.Failure(QuizAiError.Offline)
+            vm.vocabActions.markWordsUnfamiliar(1, listOf("coherent", "empirical"))
+            runCurrent()
+
+            val updated = vm.uiState.value.loadState as HistoryDetailLoadState.Ready
+            assertEquals(listOf("coherent", "empirical"), updated.quiz.questions[1].unfamiliarWords)
+            assertEquals(
+                LookupStatus.PENDING,
+                vm.uiState.value.bankedEntriesByKey["coherent"]!!
+                    .lookupStatus,
+            )
+            assertTrue(
+                vm.uiState.value.vocabFeedbackMessage!!
+                    .contains("待補釋義"),
+            )
+
+            // Unmark removes question chip without deleting VocabularyEntry
+            vm.vocabActions.toggleCustomWord(1, "coherent")
+            runCurrent()
+            val unmarked = vm.uiState.value.loadState as HistoryDetailLoadState.Ready
+            assertEquals(listOf("empirical"), unmarked.quiz.questions[1].unfamiliarWords)
+            assertTrue(
+                vm.uiState.value.bankedEntriesByKey
+                    .containsKey("coherent"),
+            )
         }
 
     private fun sampleQuiz(
@@ -261,5 +381,120 @@ class HistoryDetailViewModelTest {
         override suspend fun deleteByDate(dateKey: String) {
             state.value = state.value - dateKey
         }
+    }
+
+    private class FakeCategoryDifficultyRepository : CategoryDifficultyRepository {
+        private val state = MutableStateFlow<Map<QuestionCategory, CategoryDifficulty>>(emptyMap())
+
+        override fun observeAll(): Flow<List<CategoryDifficulty>> =
+            state.map { map -> map.values.sortedBy { it.category.ordinal } }
+
+        override suspend fun getAll(): List<CategoryDifficulty> = state.value.values.sortedBy { it.category.ordinal }
+
+        override suspend fun upsertAll(difficulties: List<CategoryDifficulty>) {
+            state.value = state.value + difficulties.associateBy { it.category }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyMap()
+        }
+    }
+
+    private class FakeVocabularyRepository : VocabularyRepository {
+        private val state = MutableStateFlow<List<VocabularyEntry>>(emptyList())
+
+        override fun observeAll(): Flow<List<VocabularyEntry>> = state
+
+        override suspend fun getAll(): List<VocabularyEntry> = state.value
+
+        override suspend fun getByNormalizedWord(normalizedWord: String): VocabularyEntry? =
+            state.value.firstOrNull { it.normalizedWord == normalizedWord }
+
+        override suspend fun upsert(entry: VocabularyEntry) {
+            state.value = state.value.filterNot { it.normalizedWord == entry.normalizedWord } + entry
+        }
+
+        override suspend fun upsertAll(entries: List<VocabularyEntry>) {
+            val map = state.value.associateBy { it.normalizedWord }.toMutableMap()
+            entries.forEach { map[it.normalizedWord] = it }
+            state.value = map.values.toList()
+        }
+
+        override suspend fun deleteByNormalizedWord(normalizedWord: String) {
+            state.value = state.value.filterNot { it.normalizedWord == normalizedWord }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyList()
+        }
+    }
+
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
+        private val flow = MutableStateFlow(initial)
+
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
+
+        override fun getQuizSettings(): QuizSettings = flow.value
+
+        override fun saveQuizSettings(settings: QuizSettings) {
+            flow.value = settings
+        }
+    }
+
+    private class FakeApiKeyStore(
+        initialKey: String?,
+    ) : ApiKeyStore {
+        private var key: String? = initialKey
+        private val flow = MutableStateFlow(initialKey != null)
+
+        override fun observeHasApiKey(): Flow<Boolean> = flow
+
+        override fun hasApiKey(): Boolean = !key.isNullOrBlank()
+
+        override fun getApiKey(): String? = key
+
+        override fun saveApiKey(rawKey: String): Result<Unit> {
+            key = rawKey.trim()
+            flow.value = hasApiKey()
+            return Result.success(Unit)
+        }
+
+        override fun clearApiKey() {
+            key = null
+            flow.value = false
+        }
+    }
+
+    private class FakeQuizAiClient : QuizAiClient {
+        var nextLookupResult: QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
+
+        override suspend fun generateDailyQuiz(
+            context: QuizGenerationContext,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<GeneratedDailyQuiz> = throw NotImplementedError()
+
+        override suspend fun evaluateTranslation(
+            chinesePrompt: String,
+            userTranslation: String,
+            referenceTranslations: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<TranslationEvaluationResult> = throw NotImplementedError()
+
+        override suspend fun lookupVocabularyWords(
+            words: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> = nextLookupResult
+
+        override suspend fun testConnection(
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<Unit> = QuizAiResult.Success(Unit)
     }
 }

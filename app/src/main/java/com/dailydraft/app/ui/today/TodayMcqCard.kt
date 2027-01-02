@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.McqQuestion
+import com.dailydraft.app.ui.components.McqVocabActions
+import com.dailydraft.app.ui.components.McqVocabularyCaptureSection
 
 @Composable
 internal fun StepProgressBar(
@@ -142,6 +144,7 @@ internal fun McqQuestionCard(
     totalQuestions: Int,
     readOnly: Boolean,
     onSelectOption: (Int) -> Unit = {},
+    vocabActions: McqVocabActions? = null,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -212,6 +215,12 @@ internal fun McqQuestionCard(
                     isCorrect = question.isCorrect,
                     answered = question.isAnswered,
                 )
+                if (vocabActions != null) {
+                    McqVocabularyCaptureSection(
+                        question = question,
+                        actions = vocabActions,
+                    )
+                }
             }
         }
     }

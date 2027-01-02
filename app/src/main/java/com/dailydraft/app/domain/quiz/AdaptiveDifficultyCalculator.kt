@@ -132,6 +132,30 @@ object AdaptiveDifficultyCalculator {
         updatedAt: Long,
     ): List<CategoryDifficulty> = initialStates(targetBand = targetBand, updatedAt = updatedAt)
 
+    fun revertVocabularyStepUpIfEligible(
+        currentStates: List<CategoryDifficulty>,
+        completedAtMillis: Long,
+        updatedAt: Long,
+    ): List<CategoryDifficulty>? {
+        val vocabIndex = currentStates.indexOfFirst { it.category == QuestionCategory.VOCABULARY }
+        if (vocabIndex < 0) return null
+        val vocabState = currentStates[vocabIndex]
+        if (vocabState.lastDelta != DifficultyDelta.STEPPED_UP ||
+            vocabState.updatedAt < completedAtMillis ||
+            vocabState.currentBand == AdaptiveBand.BAND_5_0
+        ) {
+            return null
+        }
+        val reverted =
+            vocabState.copy(
+                currentBand = vocabState.currentBand.stepDown(),
+                consecutiveHighScoreCount = 0,
+                lastDelta = DifficultyDelta.HELD,
+                updatedAt = updatedAt,
+            )
+        return currentStates.toMutableList().apply { this[vocabIndex] = reverted }
+    }
+
     fun deriveTranslationBand(
         categoryDifficulties: List<CategoryDifficulty>,
         latestEvaluatedVerdict: TranslationVerdict?,

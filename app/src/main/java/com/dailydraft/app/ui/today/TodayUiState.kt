@@ -5,6 +5,7 @@ import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DailyResultSummary
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.VocabularyEntry
 
 sealed interface TodayLoadState {
     data object Loading : TodayLoadState
@@ -35,6 +36,8 @@ data class TodayUiState(
     val translationErrorMessage: String? = null,
     val actionErrorMessage: String? = null,
     val showRegenerateConfirmDialog: Boolean = false,
+    val bankedEntriesByKey: Map<String, VocabularyEntry> = emptyMap(),
+    val vocabFeedbackMessage: String? = null,
 ) {
     val quiz: DailyQuiz?
         get() = (loadState as? TodayLoadState.Ready)?.quiz

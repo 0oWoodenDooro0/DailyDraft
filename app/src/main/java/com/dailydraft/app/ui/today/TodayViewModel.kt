@@ -10,9 +10,12 @@ import com.dailydraft.app.domain.quiz.AdaptiveDifficultyCalculator
 import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizLoadResult
+import com.dailydraft.app.domain.quiz.QuestionVocabularyCoordinator
 import com.dailydraft.app.domain.quiz.TranslationSubmitResult
 import com.dailydraft.app.domain.quiz.WeaknessTrendCalculator
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
+import com.dailydraft.app.ui.components.McqVocabActionHandler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -30,6 +33,8 @@ class TodayViewModel
     constructor(
         private val coordinator: DailyQuizCoordinator,
         private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
+        questionVocabularyCoordinator: QuestionVocabularyCoordinator,
+        private val vocabularyBankCoordinator: VocabularyBankCoordinator,
         private val quizSettingsRepository: QuizSettingsRepository,
         clock: Clock,
     ) : ViewModel() {
@@ -49,6 +54,24 @@ class TodayViewModel
                 ),
             )
         val uiState: StateFlow<TodayUiState> = _uiState.asStateFlow()
+
+        val vocabActions: McqVocabActionHandler =
+            McqVocabActionHandler(
+                scope = viewModelScope,
+                questionVocabularyCoordinator = questionVocabularyCoordinator,
+                currentDateKey = { _uiState.value.quiz?.dateKey },
+                onQuizUpdated = { updated ->
+                    _uiState.update { state ->
+                        state.copy(
+                            loadState = TodayLoadState.Ready(updated),
+                            dailyResultSummary = computeDailySummary(updated, latestAllQuizzes),
+                        )
+                    }
+                },
+                onFeedback = { message ->
+                    _uiState.update { state -> state.copy(vocabFeedbackMessage = message) }
+                },
+            )
 
         private var draftSaveJob: Job? = null
         private var isDraftDirty = false
@@ -118,6 +141,13 @@ class TodayViewModel
                                 isShowingSummary = if (isInitialCompleted) true else state.isShowingSummary,
                             )
                         }
+                    }
+                }
+            }
+            viewModelScope.launch {
+                vocabularyBankCoordinator.observeAll().collect { entries ->
+                    _uiState.update { state ->
+                        state.copy(bankedEntriesByKey = entries.associateBy { it.normalizedWord })
                     }
                 }
             }
