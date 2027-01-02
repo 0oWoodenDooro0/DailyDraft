@@ -8,7 +8,9 @@ import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
 import com.dailydraft.app.domain.review.TransactionRunner
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -25,6 +27,19 @@ abstract class QuizModule {
     abstract fun bindQuizAiClient(impl: GeminiQuizClient): QuizAiClient
 
     companion object {
+        @Provides
+        @Singleton
+        fun provideVocabularyBankCoordinator(
+            vocabularyRepository: VocabularyRepository,
+            transactionRunner: TransactionRunner,
+            clock: Clock,
+        ): VocabularyBankCoordinator =
+            VocabularyBankCoordinator(
+                vocabularyRepository = vocabularyRepository,
+                transactionRunner = transactionRunner,
+                clock = clock,
+            )
+
         @Provides
         @Singleton
         fun provideCategoryDifficultyCoordinator(

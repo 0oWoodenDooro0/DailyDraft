@@ -2,6 +2,7 @@ package com.dailydraft.app.ui.navigation
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
@@ -28,6 +29,7 @@ import com.dailydraft.app.ui.history.HistoryDetailRoute
 import com.dailydraft.app.ui.history.HistoryRoute
 import com.dailydraft.app.ui.settings.SettingsRoute
 import com.dailydraft.app.ui.today.TodayRoute
+import com.dailydraft.app.ui.vocab.VocabRoute
 
 private data class TopLevelDestination(
     val route: Route,
@@ -38,6 +40,7 @@ private data class TopLevelDestination(
 private val TopLevelDestinations =
     listOf(
         TopLevelDestination(Route.Today, "Today", Icons.Outlined.Today),
+        TopLevelDestination(Route.Vocab, "Vocab", Icons.AutoMirrored.Outlined.MenuBook),
         TopLevelDestination(Route.History, "History", Icons.Outlined.History),
         TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
     )
@@ -107,6 +110,13 @@ private fun NavGraphBuilder.dailyDraftNavGraph(navController: NavHostController)
     composable<Route.Today> {
         TodayRoute(
             onOpenSettings = { navController.navigateToTopLevel(Route.Settings) },
+        )
+    }
+    composable<Route.Vocab> {
+        VocabRoute(
+            onOpenQuizDetail = { dateKey ->
+                navController.navigate(Route.HistoryDetail(dateKey = dateKey))
+            },
         )
     }
     composable<Route.History> {
