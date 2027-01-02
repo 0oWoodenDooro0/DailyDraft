@@ -2,10 +2,9 @@ package com.dailydraft.app.ui.navigation
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -25,13 +24,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.ui.editor.EditorRoute
-import com.dailydraft.app.ui.insights.InsightsRoute
-import com.dailydraft.app.ui.journal.JournalRoute
-import com.dailydraft.app.ui.review.ReviewRoute
+import com.dailydraft.app.ui.history.HistoryDetailRoute
+import com.dailydraft.app.ui.history.HistoryRoute
 import com.dailydraft.app.ui.settings.SettingsRoute
-import com.dailydraft.app.ui.vocab.VocabRoute
+import com.dailydraft.app.ui.today.TodayRoute
 
 private data class TopLevelDestination(
     val route: Route,
@@ -41,9 +37,8 @@ private data class TopLevelDestination(
 
 private val TopLevelDestinations =
     listOf(
-        TopLevelDestination(Route.Journal, "Journal", Icons.Outlined.EditNote),
-        TopLevelDestination(Route.Vocab, "Vocab", Icons.Outlined.Book),
-        TopLevelDestination(Route.Insights, "Insights", Icons.Outlined.Insights),
+        TopLevelDestination(Route.Today, "Today", Icons.Outlined.Today),
+        TopLevelDestination(Route.History, "History", Icons.Outlined.History),
         TopLevelDestination(Route.Settings, "Settings", Icons.Outlined.Settings),
     )
 
@@ -64,13 +59,7 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
                 DailyDraftBottomBar(
                     currentDestination = currentDestination,
                     onSelectDestination = { destination ->
-                        navController.navigate(destination.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navController.navigateToTopLevel(destination.route)
                     },
                 )
             }
@@ -78,11 +67,21 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Route.Journal,
+            startDestination = Route.Today,
             modifier = Modifier.padding(innerPadding),
         ) {
             dailyDraftNavGraph(navController = navController)
         }
+    }
+}
+
+private fun NavHostController.navigateToTopLevel(destination: Route) {
+    navigate(destination) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }
 
@@ -105,52 +104,26 @@ private fun DailyDraftBottomBar(
 }
 
 private fun NavGraphBuilder.dailyDraftNavGraph(navController: NavHostController) {
-    composable<Route.Journal> {
-        JournalRoute(
-            onOpenEditor = { entryId -> navController.navigate(Route.Editor(entryId = entryId)) },
-            onOpenReview = { entryId -> navController.navigate(Route.Review(entryId = entryId)) },
+    composable<Route.Today> {
+        TodayRoute(
+            onOpenSettings = { navController.navigateToTopLevel(Route.Settings) },
         )
     }
-    composable<Route.Vocab> {
-        VocabRoute(
-            onOpenSourceEntry = { entryId ->
-                navController.navigate(Route.Editor(entryId = entryId))
+    composable<Route.History> {
+        HistoryRoute(
+            onOpenQuizDetail = { dateKey ->
+                navController.navigate(Route.HistoryDetail(dateKey = dateKey))
             },
         )
     }
-    composable<Route.Insights> {
-        InsightsRoute()
+    composable<Route.HistoryDetail> { entry ->
+        val route = entry.toRoute<Route.HistoryDetail>()
+        HistoryDetailRoute(
+            dateKey = route.dateKey,
+            onBack = { navController.popBackStack() },
+        )
     }
     composable<Route.Settings> {
         SettingsRoute()
-    }
-    composable<Route.Editor> { entry ->
-        val route = entry.toRoute<Route.Editor>()
-        EditorRoute(
-            entryId = route.entryId,
-            onBack = { navController.popBackStack() },
-            onRequestReview = { entryId, depth ->
-                navController.navigate(
-                    Route.Review(
-                        entryId = entryId,
-                        reviewId = null,
-                        requestedDepth = depth.name,
-                    ),
-                )
-            },
-            onViewReviews = { entryId ->
-                navController.navigate(Route.Review(entryId = entryId))
-            },
-        )
-    }
-    composable<Route.Review> { entry ->
-        val route = entry.toRoute<Route.Review>()
-        val parsedDepth = ReviewDepth.entries.firstOrNull { it.name == route.requestedDepth }
-        ReviewRoute(
-            entryId = route.entryId,
-            reviewId = route.reviewId,
-            requestedDepth = parsedDepth,
-            onBack = { navController.popBackStack() },
-        )
     }
 }

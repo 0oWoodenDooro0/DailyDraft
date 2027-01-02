@@ -4,26 +4,16 @@ import kotlinx.serialization.Serializable
 
 sealed interface Route {
     @Serializable
-    data object Journal : Route
+    data object Today : Route
 
     @Serializable
-    data object Vocab : Route
-
-    @Serializable
-    data object Insights : Route
+    data object History : Route
 
     @Serializable
     data object Settings : Route
 
     @Serializable
-    data class Editor(
-        val entryId: Long? = null,
-    ) : Route
-
-    @Serializable
-    data class Review(
-        val entryId: Long,
-        val reviewId: Long? = null,
-        val requestedDepth: String? = null,
+    data class HistoryDetail(
+        val dateKey: String,
     ) : Route
 }

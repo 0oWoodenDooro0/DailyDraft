@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.local.entity.DailyQuizEntity
-import com.dailydraft.app.data.local.entity.WeeklyMistakeDigestEntity
 import com.dailydraft.app.di.DatabaseModule
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -24,8 +23,17 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class DailyDraftDatabaseMigrationTest {
     private lateinit var context: Context
-    private val dbName = "migration-test-v1-to-v2.db"
+    private val dbName = "migration-test-to-v3.db"
     private var migratedDb: DailyDraftDatabase? = null
+
+    private val retiredTables =
+        setOf(
+            "diary_entries",
+            "reviews",
+            "vocabulary_items",
+            "vocabulary_usage",
+            "weekly_digests",
+        )
 
     @Before
     fun setUp() {
@@ -40,7 +48,7 @@ class DailyDraftDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesV1SchemaAndDataIntactToV2WithWeeklyDigests() =
+    fun migratesPopulatedV1DatabaseThroughV2ToV3DroppingLegacyTables() =
         runTest {
             seedVersion1Database()
 
@@ -52,63 +60,11 @@ class DailyDraftDatabaseMigrationTest {
                     .build()
             migratedDb = database
 
-            // Trigger open + Room schema validation + MIGRATION_1_2 execution.
-            val entries = database.diaryEntryDao().getEntryById(10L)
-            assertEquals("Seeded diary entry body.", entries?.body)
-            assertEquals(4, entries?.wordCount)
-
-            val review = database.reviewDao().getReviewById(20L)
-            assertEquals(10L, review?.entryId)
-            assertEquals(6.5, review?.grammarBand ?: 0.0, 0.001)
-            assertEquals(7.0, review?.lexicalBand ?: 0.0, 0.001)
-
-            val vocabItem = database.vocabularyDao().getItemById(30L)
-            assertEquals("vivid memory", vocabItem?.expression)
-            assertEquals(10L, vocabItem?.sourceEntryId)
-            assertEquals(20L, vocabItem?.sourceReviewId)
-
-            val usages = database.vocabularyUsageDao().getUsagesForEntry(10L)
-            assertEquals(1, usages.size)
-            assertEquals(30L, usages.single().vocabItemId)
-
-            // Verify weekly_digests table is usable end-to-end and indexed on created_at.
-            val insertedId =
-                database.weeklyDigestDao().insertDigest(
-                    WeeklyMistakeDigestEntity(
-                        windowStartMillis = 1_000L,
-                        windowEndMillis = 604_801_000L,
-                        sourceEntryCount = 3,
-                        sourceCorrectionCount = 7,
-                        isAiGenerated = true,
-                        modelId = "gemini-3.5-flash-lite",
-                        patternsJson = "[]",
-                        createdAt = 604_900_000L,
-                    ),
-                )
-            assertTrue(insertedId > 0L)
-            val latest = database.weeklyDigestDao().getLatestDigest()
-            assertEquals(insertedId, latest?.id)
-            assertEquals(3, latest?.sourceEntryCount)
-            assertEquals(7, latest?.sourceCorrectionCount)
-            assertEquals(true, latest?.isAiGenerated)
-            assertEquals("gemini-3.5-flash-lite", latest?.modelId)
-
-            val indexExists =
-                database.openHelper.readableDatabase
-                    .query("PRAGMA index_list('weekly_digests')")
-                    .use { cursor ->
-                        val nameCol = cursor.getColumnIndexOrThrow("name")
-                        buildList {
-                            while (cursor.moveToNext()) {
-                                add(cursor.getString(nameCol))
-                            }
-                        }.contains("index_weekly_digests_created_at")
-                    }
-            assertTrue("Expected index_weekly_digests_created_at to exist", indexExists)
+            assertMigratedV3SchemaAndRoundTrip(database, dateKey = "2027-01-01")
         }
 
     @Test
-    fun migratesV2SchemaAndDataIntactToV3WithDailyQuizzes() =
+    fun migratesPopulatedV2DatabaseToV3CreatingDailyQuizzesAndDroppingLegacyTables() =
         runTest {
             seedVersion2Database()
 
@@ -120,30 +76,45 @@ class DailyDraftDatabaseMigrationTest {
                     .build()
             migratedDb = database
 
-            // Legacy v2 tables remain intact during #37 before #41 retires them.
-            assertEquals("Seeded v2 diary body.", database.diaryEntryDao().getEntryById(10L)?.body)
-            assertEquals(10L, database.reviewDao().getReviewById(20L)?.entryId)
-            assertEquals("vivid memory", database.vocabularyDao().getItemById(30L)?.expression)
-            assertEquals(1, database.vocabularyUsageDao().getUsagesForEntry(10L).size)
-            assertEquals(40L, database.weeklyDigestDao().getLatestDigest()?.id)
-
-            // Verify daily_quizzes table accepts full entity read/write round-trip.
-            val quizEntity =
-                DailyQuizEntity(
-                    dateKey = "2027-01-02",
-                    targetBand = "BAND_7_5",
-                    questionsJson = "[]",
-                    translationPromptJson = "{\"chinesePrompt\":\"題目\",\"referenceTranslations\":[\"Ref.\"]}",
-                    translationAnswer = "My answer.",
-                    translationEvaluationJson = null,
-                    selfChecked = true,
-                    generationModelId = "gemini-3-flash-preview",
-                    createdAt = 5_000L,
-                    completedAt = 6_000L,
-                )
-            database.dailyQuizDao().upsert(quizEntity)
-            assertEquals(quizEntity, database.dailyQuizDao().getByDate("2027-01-02"))
+            assertMigratedV3SchemaAndRoundTrip(database, dateKey = "2027-01-02")
         }
+
+    private suspend fun assertMigratedV3SchemaAndRoundTrip(
+        database: DailyDraftDatabase,
+        dateKey: String,
+    ) {
+        val quizEntity =
+            DailyQuizEntity(
+                dateKey = dateKey,
+                targetBand = "BAND_7_5",
+                questionsJson = "[]",
+                translationPromptJson = "{\"chinesePrompt\":\"題目\",\"referenceTranslations\":[\"Ref.\"]}",
+                translationAnswer = "My answer.",
+                translationEvaluationJson = null,
+                selfChecked = true,
+                generationModelId = "gemini-3-flash-preview",
+                createdAt = 5_000L,
+                completedAt = 6_000L,
+            )
+        database.dailyQuizDao().upsert(quizEntity)
+        assertEquals(quizEntity, database.dailyQuizDao().getByDate(dateKey))
+
+        val tables =
+            database.openHelper.readableDatabase
+                .query("SELECT name FROM sqlite_master WHERE type = 'table'")
+                .use { cursor ->
+                    val nameCol = cursor.getColumnIndexOrThrow("name")
+                    buildSet {
+                        while (cursor.moveToNext()) {
+                            add(cursor.getString(nameCol))
+                        }
+                    }
+                }
+        assertTrue("Expected daily_quizzes table to exist, found: $tables", "daily_quizzes" in tables)
+        retiredTables.forEach { legacyTable ->
+            assertTrue("Expected legacy table $legacyTable to be dropped, found: $tables", legacyTable !in tables)
+        }
+    }
 
     private fun seedVersion1Database() {
         seedFromSchemaFile(version = 1)

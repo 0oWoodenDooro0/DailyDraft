@@ -4,7 +4,6 @@ import com.dailydraft.app.di.IoDispatcher
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
-import com.dailydraft.app.domain.model.ReviewAiError
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.quiz.GeminiJsonEnvelope
@@ -54,7 +53,7 @@ class GeminiQuizClient
                     }
 
                     is GeminiHttpOutcome.Error -> {
-                        QuizAiResult.Failure(redactError(httpResult.error.toQuizAiError(), trimmedKey))
+                        QuizAiResult.Failure(redactError(httpResult.error, trimmedKey))
                     }
                 }
             }
@@ -98,7 +97,7 @@ class GeminiQuizClient
                     }
 
                     is GeminiHttpOutcome.Error -> {
-                        QuizAiResult.Failure(redactError(httpResult.error.toQuizAiError(), trimmedKey))
+                        QuizAiResult.Failure(redactError(httpResult.error, trimmedKey))
                     }
                 }
             }
@@ -128,7 +127,7 @@ class GeminiQuizClient
                     }
 
                     is GeminiHttpOutcome.Error -> {
-                        QuizAiResult.Failure(redactError(httpResult.error.toQuizAiError(), trimmedKey))
+                        QuizAiResult.Failure(redactError(httpResult.error, trimmedKey))
                     }
                 }
             }
@@ -186,49 +185,6 @@ class GeminiQuizClient
 
                 else -> {
                     error
-                }
-            }
-
-        private fun ReviewAiError.toQuizAiError(): QuizAiError =
-            when (this) {
-                is ReviewAiError.MissingApiKey -> {
-                    QuizAiError.MissingApiKey
-                }
-
-                is ReviewAiError.InvalidApiKey -> {
-                    QuizAiError.InvalidApiKey
-                }
-
-                is ReviewAiError.InvalidModel -> {
-                    QuizAiError.InvalidModel(modelId)
-                }
-
-                is ReviewAiError.QuotaExceeded -> {
-                    QuizAiError.QuotaExceeded
-                }
-
-                is ReviewAiError.ServiceUnavailable -> {
-                    QuizAiError.ServiceUnavailable
-                }
-
-                is ReviewAiError.NetworkTimeout -> {
-                    QuizAiError.NetworkTimeout
-                }
-
-                is ReviewAiError.Offline -> {
-                    QuizAiError.Offline
-                }
-
-                is ReviewAiError.MalformedResponse -> {
-                    QuizAiError.InvalidResponse(reason)
-                }
-
-                is ReviewAiError.UnknownError -> {
-                    QuizAiError.UnknownError(
-                        httpCode = httpCode,
-                        detail = detail,
-                        transient = transient,
-                    )
                 }
             }
 

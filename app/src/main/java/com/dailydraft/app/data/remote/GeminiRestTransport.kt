@@ -1,6 +1,6 @@
 package com.dailydraft.app.data.remote
 
-import com.dailydraft.app.domain.model.ReviewAiError
+import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.review.ApiKeyRedactor
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -26,7 +26,7 @@ sealed interface GeminiHttpOutcome {
     ) : GeminiHttpOutcome
 
     data class Error(
-        val error: ReviewAiError,
+        val error: QuizAiError,
     ) : GeminiHttpOutcome
 }
 
@@ -53,7 +53,7 @@ class GeminiRestTransport(
     ): GeminiHttpOutcome {
         val url =
             buildGenerateContentUrl(modelId)
-                ?: return GeminiHttpOutcome.Error(ReviewAiError.InvalidModel(modelId))
+                ?: return GeminiHttpOutcome.Error(QuizAiError.InvalidModel(modelId))
 
         val request =
             Request
@@ -73,16 +73,16 @@ class GeminiRestTransport(
                 }
             }
         } catch (_: SocketTimeoutException) {
-            GeminiHttpOutcome.Error(ReviewAiError.NetworkTimeout)
+            GeminiHttpOutcome.Error(QuizAiError.NetworkTimeout)
         } catch (_: UnknownHostException) {
-            GeminiHttpOutcome.Error(ReviewAiError.Offline)
+            GeminiHttpOutcome.Error(QuizAiError.Offline)
         } catch (_: ConnectException) {
-            GeminiHttpOutcome.Error(ReviewAiError.Offline)
+            GeminiHttpOutcome.Error(QuizAiError.Offline)
         } catch (_: NoRouteToHostException) {
-            GeminiHttpOutcome.Error(ReviewAiError.Offline)
+            GeminiHttpOutcome.Error(QuizAiError.Offline)
         } catch (ioe: IOException) {
             GeminiHttpOutcome.Error(
-                ReviewAiError.UnknownError(
+                QuizAiError.UnknownError(
                     detail = sanitizeErrorText(ioe.message ?: "Network I/O error", apiKey),
                     transient = true,
                 ),
@@ -95,37 +95,37 @@ class GeminiRestTransport(
         responseBody: String,
         modelId: String,
         apiKey: String,
-    ): ReviewAiError {
+    ): QuizAiError {
         val extractedMessage = extractApiErrorMessage(responseBody)
         val sanitized = sanitizeErrorText(extractedMessage ?: "Request failed", apiKey)
 
         return when (code) {
             401, 403 -> {
-                ReviewAiError.InvalidApiKey
+                QuizAiError.InvalidApiKey
             }
 
             404 -> {
-                ReviewAiError.InvalidModel(modelId)
+                QuizAiError.InvalidModel(modelId)
             }
 
             429 -> {
-                ReviewAiError.QuotaExceeded
+                QuizAiError.QuotaExceeded
             }
 
             503 -> {
-                ReviewAiError.ServiceUnavailable
+                QuizAiError.ServiceUnavailable
             }
 
             400 -> {
                 if (isInvalidApiKeyError(responseBody)) {
-                    ReviewAiError.InvalidApiKey
+                    QuizAiError.InvalidApiKey
                 } else {
-                    ReviewAiError.UnknownError(httpCode = code, detail = sanitized, transient = false)
+                    QuizAiError.UnknownError(httpCode = code, detail = sanitized, transient = false)
                 }
             }
 
             in 500..599 -> {
-                ReviewAiError.UnknownError(
+                QuizAiError.UnknownError(
                     httpCode = code,
                     detail = sanitized,
                     transient = true,
@@ -133,7 +133,7 @@ class GeminiRestTransport(
             }
 
             else -> {
-                ReviewAiError.UnknownError(
+                QuizAiError.UnknownError(
                     httpCode = code,
                     detail = sanitized,
                     transient = false,

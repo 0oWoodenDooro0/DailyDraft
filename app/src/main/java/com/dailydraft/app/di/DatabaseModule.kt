@@ -7,11 +7,6 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.local.dao.DailyQuizDao
-import com.dailydraft.app.data.local.dao.DiaryEntryDao
-import com.dailydraft.app.data.local.dao.ReviewDao
-import com.dailydraft.app.data.local.dao.VocabularyDao
-import com.dailydraft.app.data.local.dao.VocabularyUsageDao
-import com.dailydraft.app.data.local.dao.WeeklyDigestDao
 import com.dailydraft.app.domain.review.TransactionRunner
 import dagger.Module
 import dagger.Provides
@@ -67,6 +62,12 @@ object DatabaseModule {
                     )
                     """.trimIndent(),
                 )
+                // Drop retired legacy diary/review/vocab/digest tables in FK-safe order.
+                db.execSQL("DROP TABLE IF EXISTS `vocabulary_usage`")
+                db.execSQL("DROP TABLE IF EXISTS `vocabulary_items`")
+                db.execSQL("DROP TABLE IF EXISTS `reviews`")
+                db.execSQL("DROP TABLE IF EXISTS `weekly_digests`")
+                db.execSQL("DROP TABLE IF EXISTS `diary_entries`")
             }
         }
 
@@ -82,21 +83,6 @@ object DatabaseModule {
                 DailyDraftDatabase.DATABASE_NAME,
             ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
-
-    @Provides
-    fun provideDiaryEntryDao(database: DailyDraftDatabase): DiaryEntryDao = database.diaryEntryDao()
-
-    @Provides
-    fun provideReviewDao(database: DailyDraftDatabase): ReviewDao = database.reviewDao()
-
-    @Provides
-    fun provideVocabularyDao(database: DailyDraftDatabase): VocabularyDao = database.vocabularyDao()
-
-    @Provides
-    fun provideVocabularyUsageDao(database: DailyDraftDatabase): VocabularyUsageDao = database.vocabularyUsageDao()
-
-    @Provides
-    fun provideWeeklyDigestDao(database: DailyDraftDatabase): WeeklyDigestDao = database.weeklyDigestDao()
 
     @Provides
     fun provideDailyQuizDao(database: DailyDraftDatabase): DailyQuizDao = database.dailyQuizDao()
