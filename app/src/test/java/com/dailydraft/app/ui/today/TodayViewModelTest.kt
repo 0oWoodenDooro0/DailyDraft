@@ -1,0 +1,504 @@
+package com.dailydraft.app.ui.today
+
+import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.McqQuestion
+import com.dailydraft.app.domain.model.QuestionCategory
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.QuizSettings
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.TranslationPrompt
+import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
+import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.DailyQuizRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.review.TransactionRunner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TodayViewModelTest {
+    private val testDispatcher = StandardTestDispatcher()
+    private val initialInstant = Instant.parse("2027-01-02T09:00:00Z")
+    private val testZone = ZoneId.of("Asia/Taipei")
+
+    private lateinit var repository: FakeDailyQuizRepository
+    private lateinit var settingsRepository: FakeQuizSettingsRepository
+    private lateinit var apiKeyStore: FakeApiKeyStore
+    private lateinit var aiClient: FakeQuizAiClient
+    private lateinit var clock: MutableClock
+    private lateinit var coordinator: DailyQuizCoordinator
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        repository = FakeDailyQuizRepository()
+        settingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_7_5))
+        apiKeyStore = FakeApiKeyStore("AIzaSyTestKey")
+        aiClient = FakeQuizAiClient()
+        clock = MutableClock(initialInstant.toEpochMilli(), testZone)
+        coordinator =
+            DailyQuizCoordinator(
+                dailyQuizRepository = repository,
+                quizSettingsRepository = settingsRepository,
+                apiKeyStore = apiKeyStore,
+                quizAiClient = aiClient,
+                transactionRunner = TransactionRunner.Direct,
+                clock = clock,
+            )
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel(): TodayViewModel =
+        TodayViewModel(
+            coordinator = coordinator,
+            quizSettingsRepository = settingsRepository,
+            clock = clock,
+        )
+
+    @Test
+    fun missingApiKeyTransitionsToMissingApiKeyThenLoadsOnRefreshAfterKeyAdded() =
+        runTest {
+            apiKeyStore.clearApiKey()
+            val vm = createViewModel()
+            runCurrent()
+
+            assertEquals(TodayLoadState.MissingApiKey, vm.uiState.value.loadState)
+            assertEquals("2027-01-02", vm.uiState.value.dateKey)
+            assertEquals(0, aiClient.generateCalls.get())
+
+            // Returning from Settings without adding a key should not call the API.
+            vm.onRefreshApiKeyState()
+            runCurrent()
+            assertEquals(TodayLoadState.MissingApiKey, vm.uiState.value.loadState)
+            assertEquals(0, aiClient.generateCalls.get())
+
+            // Adding a key and refreshing triggers auto-generation.
+            apiKeyStore.saveApiKey("AIzaSyAddedKey")
+            vm.onRefreshApiKeyState()
+            runCurrent()
+
+            val ready = vm.uiState.value.loadState as TodayLoadState.Ready
+            assertEquals("2027-01-02", ready.quiz.dateKey)
+            assertEquals(10, ready.quiz.questions.size)
+            assertEquals(1, aiClient.generateCalls.get())
+            assertFalse(vm.uiState.value.isShowingSummary)
+        }
+
+    @Test
+    fun loadErrorShowsErrorStateAndRetryRecovers() =
+        runTest {
+            aiClient.nextGenerateResult = QuizAiResult.Failure(QuizAiError.Offline)
+            val vm = createViewModel()
+            runCurrent()
+
+            val errorState = vm.uiState.value.loadState as TodayLoadState.Error
+            assertEquals(QuizAiError.Offline.userMessage, errorState.message)
+            assertTrue(errorState.isTransient)
+
+            aiClient.nextGenerateResult = null
+            vm.onRetryLoad()
+            runCurrent()
+
+            assertTrue(vm.uiState.value.loadState is TodayLoadState.Ready)
+            assertEquals(2, aiClient.generateCalls.get())
+        }
+
+    @Test
+    fun answerMcqLocksSelectionAndStepNavigationBoundsCorrectly() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+
+            val firstQuestion = vm.uiState.value.currentQuestion!!
+            assertEquals(0, firstQuestion.index)
+
+            vm.onSelectOption(questionIndex = 0, optionIndex = 2)
+            runCurrent()
+            assertEquals(
+                2,
+                vm.uiState.value.currentQuestion!!
+                    .selectedOptionIndex,
+            )
+            assertTrue(
+                vm.uiState.value.currentQuestion!!
+                    .isAnswered,
+            )
+
+            // Re-selecting another option keeps it locked.
+            vm.onSelectOption(questionIndex = 0, optionIndex = 1)
+            runCurrent()
+            assertEquals(
+                2,
+                vm.uiState.value.currentQuestion!!
+                    .selectedOptionIndex,
+            )
+
+            // Navigation clamps within 0..10.
+            vm.onPreviousStep()
+            assertEquals(0, vm.uiState.value.currentStepIndex)
+
+            vm.onNavigateStep(10)
+            assertEquals(10, vm.uiState.value.currentStepIndex)
+            assertTrue(vm.uiState.value.isOnTranslationStep)
+
+            vm.onNextStep()
+            assertEquals(10, vm.uiState.value.currentStepIndex)
+
+            vm.onNavigateStep(-5)
+            assertEquals(0, vm.uiState.value.currentStepIndex)
+            vm.onNextStep()
+            assertEquals(1, vm.uiState.value.currentStepIndex)
+        }
+
+    @Test
+    fun translationDraftEvaluationResubmissionAndBlankValidation() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            vm.onNavigateStep(10)
+
+            // Blank submission shows validation error without calling AI.
+            vm.onSubmitTranslation()
+            runCurrent()
+            assertNotNull(vm.uiState.value.translationErrorMessage)
+            assertEquals(0, aiClient.evalCalls.get())
+
+            // Typing updates draft immediately and persists after debounce.
+            vm.onTranslationDraftChanged("Draft sentence.")
+            assertEquals("Draft sentence.", vm.uiState.value.translationDraft)
+            assertNull(vm.uiState.value.translationErrorMessage)
+            advanceTimeBy(400L)
+            runCurrent()
+            assertEquals("Draft sentence.", repository.getByDate("2027-01-02")!!.translationAnswer)
+
+            // Error from AI shows banner and keeps draft intact.
+            aiClient.nextEvalResult = QuizAiResult.Failure(QuizAiError.ServiceUnavailable)
+            vm.onSubmitTranslation()
+            runCurrent()
+            assertFalse(vm.uiState.value.isEvaluatingTranslation)
+            assertEquals(QuizAiError.ServiceUnavailable.userMessage, vm.uiState.value.translationErrorMessage)
+            assertEquals("Draft sentence.", vm.uiState.value.translationDraft)
+
+            // Successful first evaluation -> NEEDS_WORK.
+            aiClient.nextEvalResult =
+                QuizAiResult.Success(
+                    TranslationEvaluationResult(
+                        verdict = TranslationVerdict.NEEDS_WORK,
+                        feedbackZh = "還可以再自然一些",
+                        tipsZh = listOf("提示一"),
+                        referenceTranslations = listOf("Many cities face severe traffic congestion."),
+                    ),
+                )
+            vm.onSubmitTranslation()
+            runCurrent()
+            assertNull(vm.uiState.value.translationErrorMessage)
+            assertEquals(
+                TranslationVerdict.NEEDS_WORK,
+                vm.uiState.value.quiz!!
+                    .translationEvaluation!!
+                    .verdict,
+            )
+
+            // Edit and resubmit overwrites evaluation.
+            vm.onTranslationDraftChanged("Many cities are facing severe traffic congestion.")
+            aiClient.nextEvalResult =
+                QuizAiResult.Success(
+                    TranslationEvaluationResult(
+                        verdict = TranslationVerdict.PASS,
+                        feedbackZh = "表達自然流暢！",
+                        tipsZh = listOf("保持這個水準"),
+                        referenceTranslations = listOf("Many cities face severe traffic congestion."),
+                    ),
+                )
+            vm.onSubmitTranslation()
+            runCurrent()
+            val updatedEval =
+                vm.uiState.value.quiz!!
+                    .translationEvaluation!!
+            assertEquals(TranslationVerdict.PASS, updatedEval.verdict)
+            assertEquals("表達自然流暢！", updatedEval.feedbackZh)
+            assertEquals(3, aiClient.evalCalls.get())
+        }
+
+    @Test
+    fun selfCheckWorksOfflineAndCompletingQuizEnablesSummaryWithoutHidingRegenerateGuard() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+
+            // Complete all 10 MCQs.
+            (0 until 10).forEach { idx ->
+                vm.onSelectOption(idx, idx % 4)
+                runCurrent()
+            }
+            assertFalse(
+                vm.uiState.value.quiz!!
+                    .isCompleted,
+            )
+            assertTrue(vm.uiState.value.canRegenerate)
+
+            // Self-check offline with no API key completes the quiz.
+            apiKeyStore.clearApiKey()
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Offline attempt.")
+            vm.onRevealSelfCheck()
+            runCurrent()
+
+            val quiz = vm.uiState.value.quiz!!
+            assertTrue(quiz.selfChecked)
+            assertTrue(quiz.isCompleted)
+            assertFalse(vm.uiState.value.canRegenerate)
+            assertEquals("Offline attempt.", quiz.translationAnswer)
+            assertEquals(0, aiClient.evalCalls.get())
+
+            // Regenerate must be ignored when quiz is completed.
+            vm.onRegenerateQuiz()
+            runCurrent()
+            assertFalse(vm.uiState.value.showRegenerateConfirmDialog)
+            assertEquals(1, aiClient.generateCalls.get())
+
+            // Opening a fresh ViewModel on an already-completed quiz defaults to summary view.
+            val reopenedVm = createViewModel()
+            runCurrent()
+            assertTrue(reopenedVm.uiState.value.isShowingSummary)
+            reopenedVm.onToggleSummary(false)
+            assertFalse(reopenedVm.uiState.value.isShowingSummary)
+        }
+
+    @Test
+    fun regeneratePromptsConfirmationWhenHasProgressAndRegeneratesDirectlyWhenEmpty() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            assertFalse(vm.uiState.value.hasProgress)
+
+            // No progress -> regenerates immediately without dialog.
+            vm.onRegenerateQuiz()
+            runCurrent()
+            assertFalse(vm.uiState.value.showRegenerateConfirmDialog)
+            assertEquals(2, aiClient.generateCalls.get())
+
+            // Answering 1 MCQ marks progress -> requires confirmation dialog.
+            vm.onSelectOption(0, 1)
+            runCurrent()
+            assertTrue(vm.uiState.value.hasProgress)
+
+            vm.onRegenerateQuiz()
+            assertTrue(vm.uiState.value.showRegenerateConfirmDialog)
+            assertEquals(2, aiClient.generateCalls.get())
+
+            // Dismissing keeps current quiz.
+            vm.onDismissRegenerateDialog()
+            assertFalse(vm.uiState.value.showRegenerateConfirmDialog)
+            assertEquals(2, aiClient.generateCalls.get())
+
+            // Confirming regenerates and resets step & draft.
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Some draft")
+            vm.onRegenerateQuiz()
+            assertTrue(vm.uiState.value.showRegenerateConfirmDialog)
+            vm.onConfirmRegenerate()
+            runCurrent()
+
+            assertFalse(vm.uiState.value.showRegenerateConfirmDialog)
+            assertEquals(3, aiClient.generateCalls.get())
+            assertEquals(0, vm.uiState.value.currentStepIndex)
+            assertEquals("", vm.uiState.value.translationDraft)
+            assertNull(
+                vm.uiState.value.quiz!!
+                    .questions[0]
+                    .selectedOptionIndex,
+            )
+        }
+
+    @Test
+    fun regenerateFailurePreservesExistingCachedQuizAndShowsActionError() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            val originalQuiz = vm.uiState.value.quiz!!
+
+            aiClient.nextGenerateResult = QuizAiResult.Failure(QuizAiError.NetworkTimeout)
+            vm.onRegenerateQuiz()
+            runCurrent()
+
+            assertEquals(originalQuiz, vm.uiState.value.quiz)
+            assertEquals(QuizAiError.NetworkTimeout.userMessage, vm.uiState.value.actionErrorMessage)
+            assertFalse(vm.uiState.value.isRegenerating)
+
+            vm.onDismissError()
+            assertNull(vm.uiState.value.actionErrorMessage)
+        }
+
+    @Test
+    fun targetBandUpdatesFromSettingsRepository() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            assertEquals(TargetBand.BAND_7_5, vm.uiState.value.targetBand)
+
+            settingsRepository.saveQuizSettings(QuizSettings(targetBand = TargetBand.BAND_8_0))
+            runCurrent()
+            assertEquals(TargetBand.BAND_8_0, vm.uiState.value.targetBand)
+        }
+
+    private class MutableClock(
+        var millisValue: Long,
+        private val zoneId: ZoneId,
+    ) : Clock() {
+        override fun getZone(): ZoneId = zoneId
+
+        override fun withZone(zone: ZoneId): Clock = MutableClock(millisValue, zone)
+
+        override fun instant(): Instant = Instant.ofEpochMilli(millisValue)
+    }
+
+    private class FakeDailyQuizRepository : DailyQuizRepository {
+        private val state = MutableStateFlow<Map<String, DailyQuiz>>(emptyMap())
+
+        override fun observeAll(): Flow<List<DailyQuiz>> =
+            state.map { map -> map.values.sortedByDescending { it.dateKey } }
+
+        override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = state.map { it[dateKey] }
+
+        override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value[dateKey]
+
+        override suspend fun upsert(quiz: DailyQuiz) {
+            state.value = state.value + (quiz.dateKey to quiz)
+        }
+
+        override suspend fun deleteByDate(dateKey: String) {
+            state.value = state.value - dateKey
+        }
+    }
+
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
+        private val flow = MutableStateFlow(initial)
+
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
+
+        override fun getQuizSettings(): QuizSettings = flow.value
+
+        override fun saveQuizSettings(settings: QuizSettings) {
+            flow.value = settings
+        }
+    }
+
+    private class FakeApiKeyStore(
+        initialKey: String?,
+    ) : ApiKeyStore {
+        private var key: String? = initialKey
+        private val flow = MutableStateFlow(initialKey != null)
+
+        override fun observeHasApiKey(): Flow<Boolean> = flow
+
+        override fun hasApiKey(): Boolean = !key.isNullOrBlank()
+
+        override fun getApiKey(): String? = key
+
+        override fun saveApiKey(rawKey: String): Result<Unit> {
+            key = rawKey.trim()
+            flow.value = hasApiKey()
+            return Result.success(Unit)
+        }
+
+        override fun clearApiKey() {
+            key = null
+            flow.value = false
+        }
+    }
+
+    private class FakeQuizAiClient : QuizAiClient {
+        val generateCalls = AtomicInteger(0)
+        val evalCalls = AtomicInteger(0)
+        var nextGenerateResult: QuizAiResult<GeneratedDailyQuiz>? = null
+        var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
+
+        override suspend fun generateDailyQuiz(
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<GeneratedDailyQuiz> {
+            val callIndex = generateCalls.incrementAndGet()
+            nextGenerateResult?.let { return it }
+            return QuizAiResult.Success(
+                GeneratedDailyQuiz(
+                    questions =
+                        (0 until 10).map { i ->
+                            McqQuestion(
+                                index = i,
+                                category = QuestionCategory.entries[i % QuestionCategory.entries.size],
+                                passage = if (i % 4 == 3) "Short reading passage $callIndex." else null,
+                                stem = "Question $i (set $callIndex)",
+                                options = listOf("Option A", "Option B", "Option C", "Option D"),
+                                correctOptionIndex = i % 4,
+                                explanationZh = "解析 $i",
+                            )
+                        },
+                    translationPrompt =
+                        TranslationPrompt(
+                            chinesePrompt = "許多城市正面臨嚴重的交通擁堵。",
+                            referenceTranslations = listOf("Many cities face severe traffic congestion."),
+                            keyHints = listOf("traffic congestion"),
+                        ),
+                ),
+            )
+        }
+
+        override suspend fun evaluateTranslation(
+            chinesePrompt: String,
+            userTranslation: String,
+            referenceTranslations: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<TranslationEvaluationResult> {
+            evalCalls.incrementAndGet()
+            return nextEvalResult ?: QuizAiResult.Success(
+                TranslationEvaluationResult(
+                    verdict = TranslationVerdict.PASS,
+                    feedbackZh = "意思正確！",
+                    tipsZh = listOf("提示"),
+                    referenceTranslations = referenceTranslations,
+                ),
+            )
+        }
+
+        override suspend fun testConnection(
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<Unit> = QuizAiResult.Success(Unit)
+    }
+}
