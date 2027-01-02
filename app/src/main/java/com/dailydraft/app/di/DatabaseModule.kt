@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dailydraft.app.data.local.DailyDraftDatabase
+import com.dailydraft.app.data.local.dao.DailyQuizDao
 import com.dailydraft.app.data.local.dao.DiaryEntryDao
 import com.dailydraft.app.data.local.dao.ReviewDao
 import com.dailydraft.app.data.local.dao.VocabularyDao
@@ -46,6 +47,29 @@ object DatabaseModule {
             }
         }
 
+    val MIGRATION_2_3: Migration =
+        object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_quizzes` (
+                        `date_key` TEXT NOT NULL,
+                        `target_band` TEXT NOT NULL,
+                        `questions_json` TEXT NOT NULL,
+                        `translation_prompt_json` TEXT NOT NULL,
+                        `translation_answer` TEXT NOT NULL,
+                        `translation_evaluation_json` TEXT,
+                        `self_checked` INTEGER NOT NULL,
+                        `generation_model_id` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `completed_at` INTEGER,
+                        PRIMARY KEY(`date_key`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
     @Provides
     @Singleton
     fun provideDatabase(
@@ -56,7 +80,7 @@ object DatabaseModule {
                 context,
                 DailyDraftDatabase::class.java,
                 DailyDraftDatabase.DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -73,6 +97,9 @@ object DatabaseModule {
 
     @Provides
     fun provideWeeklyDigestDao(database: DailyDraftDatabase): WeeklyDigestDao = database.weeklyDigestDao()
+
+    @Provides
+    fun provideDailyQuizDao(database: DailyDraftDatabase): DailyQuizDao = database.dailyQuizDao()
 
     @Provides
     @Singleton
