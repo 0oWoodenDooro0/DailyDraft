@@ -1,12 +1,15 @@
 package com.dailydraft.app.domain.quiz
 
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.TranslationEvaluation
+import com.dailydraft.app.domain.model.TrendWindow
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.review.TransactionRunner
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +52,7 @@ sealed interface TranslationSubmitResult {
 class DailyQuizCoordinator(
     private val dailyQuizRepository: DailyQuizRepository,
     private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
+    private val vocabularyBankCoordinator: VocabularyBankCoordinator,
     private val quizSettingsRepository: QuizSettingsRepository,
     private val apiKeyStore: ApiKeyStore,
     private val quizAiClient: QuizAiClient,
@@ -84,6 +88,7 @@ class DailyQuizCoordinator(
 
     suspend fun regenerateTodayQuiz(): DailyQuizLoadResult =
         generationMutex.withLock {
+            categoryDifficultyCoordinator.ensureInitialized()
             val dateKey = todayDateKey()
             val existing = dailyQuizRepository.getByDate(dateKey)
             if (existing != null && existing.isCompleted) {
@@ -114,7 +119,7 @@ class DailyQuizCoordinator(
                 }
             val updated = withAutoCompletedAt(quiz.copy(questions = updatedQuestions))
             dailyQuizRepository.upsert(updated)
-            categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = quiz, updated = updated)
+            onQuizCompletedIfNeeded(previous = quiz, updated = updated)
             updated
         }
     }
@@ -195,7 +200,7 @@ class DailyQuizCoordinator(
                         )
                     val updated = withAutoCompletedAt(latest.copy(translationEvaluation = evaluation))
                     dailyQuizRepository.upsert(updated)
-                    categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = latest, updated = updated)
+                    onQuizCompletedIfNeeded(previous = latest, updated = updated)
                     TranslationSubmitResult.Success(updated)
                 }
             }
@@ -210,7 +215,7 @@ class DailyQuizCoordinator(
             val quiz = dailyQuizRepository.getByDate(dateKey) ?: return@runInTransaction null
             val updated = withAutoCompletedAt(quiz.copy(translationAnswer = currentDraft, selfChecked = true))
             dailyQuizRepository.upsert(updated)
-            categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = quiz, updated = updated)
+            onQuizCompletedIfNeeded(previous = quiz, updated = updated)
             updated
         }
 
@@ -224,9 +229,29 @@ class DailyQuizCoordinator(
         }
         val settings = quizSettingsRepository.getQuizSettings()
         val modelId = settings.quizGeneratorModelId
+        val allQuizzes = dailyQuizRepository.getAll()
+        val difficultySnapshot = categoryDifficultyCoordinator.getSnapshot(allQuizzes)
+        val weakFocusAreas =
+            WeaknessTrendCalculator
+                .calculateTrend(allQuizzes = allQuizzes, window = TrendWindow.RECENT_7)
+                .priorityWeaknesses
+                .mapNotNull { it.focusArea }
+                .distinct()
+        val targetVocabularyWords =
+            vocabularyBankCoordinator
+                .selectDueWordsForQuiz(limit = QuizGenerationContext.MAX_TARGET_VOCABULARY_WORDS)
+                .map { it.displayWord }
+        val generationContext =
+            QuizGenerationContext(
+                targetBand = settings.targetBand,
+                categoryBands = QuestionCategory.entries.associateWith { difficultySnapshot.bandFor(it) },
+                translationBand = difficultySnapshot.translationBand,
+                weakFocusAreas = weakFocusAreas,
+                targetVocabularyWords = targetVocabularyWords,
+            )
         val result =
             quizAiClient.generateDailyQuiz(
-                targetBand = settings.targetBand,
+                context = generationContext,
                 modelId = modelId,
                 apiKey = apiKey,
             )
@@ -250,9 +275,24 @@ class DailyQuizCoordinator(
                         translationPrompt = generated.translationPrompt,
                         generationModelId = modelId,
                         createdAt = clock.millis(),
+                        categoryBands = difficultySnapshot.categoryBandValues(),
+                        targetVocabularyWords = targetVocabularyWords,
                     )
                 persistGeneratedQuiz(dateKey, newQuiz, rejectIfCompleted)
             }
+        }
+    }
+
+    private suspend fun onQuizCompletedIfNeeded(
+        previous: DailyQuiz,
+        updated: DailyQuiz,
+    ) {
+        if (previous.completedAt != null || updated.completedAt == null) return
+        categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = previous, updated = updated)
+        val bankedWords = vocabularyBankCoordinator.getAll().map { it.normalizedWord }.toSet()
+        val outcomes = QuizVocabularyEncounterMatcher.collectEncounterOutcomes(updated, bankedWords)
+        if (outcomes.isNotEmpty()) {
+            vocabularyBankCoordinator.recordQuizEncounters(outcomes)
         }
     }
 

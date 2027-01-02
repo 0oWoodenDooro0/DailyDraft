@@ -52,6 +52,7 @@ data class VocabUiState(
     val editorDialog: VocabEditorDialogState? = null,
     val pendingDeleteEntry: VocabularyEntry? = null,
     val flashcardSession: FlashcardSessionState? = null,
+    val isEnrichingPending: Boolean = false,
     val feedbackMessage: String? = null,
 ) {
     companion object {

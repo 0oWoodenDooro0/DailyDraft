@@ -1,28 +1,38 @@
 package com.dailydraft.app.data.remote
 
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.CONNECTION_PROBE_PROMPT
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.CONNECTION_PROBE_SCHEMA
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.QUIZ_GENERATION_SCHEMA
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.QUIZ_GENERATION_SYSTEM_INSTRUCTION
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.THINKING_LEVEL_LOW
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.THINKING_LEVEL_MEDIUM
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.TRANSLATION_EVAL_SCHEMA
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.TRANSLATION_EVAL_SYSTEM_INSTRUCTION
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.VOCABULARY_LOOKUP_SCHEMA
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.VOCABULARY_LOOKUP_SYSTEM_INSTRUCTION
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.buildQuizGenerationUserPrompt
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.buildRequestBody
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.buildTranslationEvalUserPrompt
+import com.dailydraft.app.data.remote.GeminiQuizPromptsAndSchemas.buildVocabularyLookupUserPrompt
 import com.dailydraft.app.di.IoDispatcher
-import com.dailydraft.app.domain.model.FocusArea
-import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.TargetBand
-import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.quiz.GeminiJsonEnvelope
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.QuizGenerationContext
 import com.dailydraft.app.domain.quiz.QuizGenerationResponseParser
 import com.dailydraft.app.domain.quiz.TranslationEvalResponseParser
 import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
+import com.dailydraft.app.domain.quiz.VocabularyLookupResponseParser
 import com.dailydraft.app.domain.review.ApiKeyRedactor
+import com.dailydraft.app.domain.review.DegradedEventLogger
+import com.dailydraft.app.domain.vocab.VocabularyWordNormalizer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import javax.inject.Inject
 
 class GeminiQuizClient
@@ -30,9 +40,10 @@ class GeminiQuizClient
     constructor(
         private val transport: GeminiRestTransport,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+        private val degradedEventLogger: DegradedEventLogger,
     ) : QuizAiClient {
         override suspend fun generateDailyQuiz(
-            targetBand: TargetBand,
+            context: QuizGenerationContext,
             modelId: String,
             apiKey: String,
         ): QuizAiResult<GeneratedDailyQuiz> =
@@ -43,14 +54,15 @@ class GeminiQuizClient
                 val body =
                     buildRequestBody(
                         systemInstruction = QUIZ_GENERATION_SYSTEM_INSTRUCTION,
-                        userPrompt = buildQuizGenerationUserPrompt(targetBand),
+                        userPrompt = buildQuizGenerationUserPrompt(context),
                         responseSchema = QUIZ_GENERATION_SCHEMA,
                         thinkingLevel = THINKING_LEVEL_MEDIUM,
                     ).toString()
 
                 when (val httpResult = transport.executeGenerateContent(trimmedModel, trimmedKey, body)) {
                     is GeminiHttpOutcome.Success -> {
-                        redactResult(QuizGenerationResponseParser.parse(httpResult.body), trimmedKey)
+                        val parsed = QuizGenerationResponseParser.parse(httpResult.body, degradedEventLogger)
+                        redactResult(parsed, trimmedKey)
                     }
 
                     is GeminiHttpOutcome.Error -> {
@@ -103,6 +115,59 @@ class GeminiQuizClient
                 }
             }
 
+        override suspend fun lookupVocabularyWords(
+            words: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> =
+            withContext(ioDispatcher) {
+                val (trimmedModel, trimmedKey) =
+                    validateCredentials(modelId, apiKey) ?: return@withContext credentialError(modelId, apiKey)
+
+                val sanitizedWords = deduplicateWords(words)
+                if (sanitizedWords.isEmpty()) {
+                    return@withContext QuizAiResult.Success(emptyList())
+                }
+
+                val chunks = sanitizedWords.chunked(VocabularyLookupResponseParser.MAX_BATCH_SIZE)
+                val combined = LinkedHashMap<String, VocabularyLookupItem>()
+                var anyChunkSucceeded = false
+                var firstFailure: QuizAiError? = null
+
+                for ((index, chunk) in chunks.withIndex()) {
+                    val outcome = executeLookupChunk(chunk, targetBand, trimmedModel, trimmedKey)
+                    when (outcome) {
+                        is QuizAiResult.Success -> {
+                            anyChunkSucceeded = true
+                            outcome.value.forEach { item ->
+                                val key = VocabularyWordNormalizer.normalizeKey(item.word) ?: return@forEach
+                                combined.putIfAbsent(key, item)
+                            }
+                        }
+
+                        is QuizAiResult.Failure -> {
+                            if (firstFailure == null) firstFailure = outcome.error
+                            if (anyChunkSucceeded) {
+                                degradedEventLogger.warn(
+                                    LOG_TAG,
+                                    "status=\"DEGRADED\" component=\"$LOG_TAG\" event=\"vocab_lookup_chunk_failed\" " +
+                                        "chunkIndex=\"$index\" cause=\"${outcome.error::class.simpleName}\"",
+                                )
+                            } else {
+                                return@withContext QuizAiResult.Failure(outcome.error)
+                            }
+                        }
+                    }
+                }
+
+                if (!anyChunkSucceeded && firstFailure != null) {
+                    QuizAiResult.Failure(firstFailure)
+                } else {
+                    QuizAiResult.Success(combined.values.toList())
+                }
+            }
+
         override suspend fun testConnection(
             modelId: String,
             apiKey: String,
@@ -132,6 +197,45 @@ class GeminiQuizClient
                     }
                 }
             }
+
+        private fun executeLookupChunk(
+            chunk: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> {
+            val body =
+                buildRequestBody(
+                    systemInstruction = VOCABULARY_LOOKUP_SYSTEM_INSTRUCTION,
+                    userPrompt = buildVocabularyLookupUserPrompt(chunk, targetBand),
+                    responseSchema = VOCABULARY_LOOKUP_SCHEMA,
+                    thinkingLevel = THINKING_LEVEL_LOW,
+                ).toString()
+            return when (val httpResult = transport.executeGenerateContent(modelId, apiKey, body)) {
+                is GeminiHttpOutcome.Success -> {
+                    redactResult(
+                        VocabularyLookupResponseParser.parse(httpResult.body, degradedEventLogger),
+                        apiKey,
+                    )
+                }
+
+                is GeminiHttpOutcome.Error -> {
+                    QuizAiResult.Failure(redactError(httpResult.error, apiKey))
+                }
+            }
+        }
+
+        private fun deduplicateWords(words: List<String>): List<String> {
+            val seenKeys = HashSet<String>()
+            val result = ArrayList<String>()
+            for (raw in words) {
+                val normalized = VocabularyWordNormalizer.normalize(raw) ?: continue
+                if (seenKeys.add(normalized.normalizedKey)) {
+                    result.add(normalized.displayWord)
+                }
+            }
+            return result
+        }
 
         private fun validateCredentials(
             modelId: String,
@@ -189,285 +293,7 @@ class GeminiQuizClient
                 }
             }
 
-        private fun buildRequestBody(
-            systemInstruction: String?,
-            userPrompt: String,
-            responseSchema: JsonObject,
-            thinkingLevel: String,
-        ): JsonObject =
-            buildJsonObject {
-                if (systemInstruction != null) {
-                    put(
-                        "systemInstruction",
-                        buildJsonObject {
-                            put(
-                                "parts",
-                                buildJsonArray {
-                                    add(buildJsonObject { put("text", systemInstruction) })
-                                },
-                            )
-                        },
-                    )
-                }
-                put(
-                    "contents",
-                    buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put("role", "user")
-                                put(
-                                    "parts",
-                                    buildJsonArray {
-                                        add(buildJsonObject { put("text", userPrompt) })
-                                    },
-                                )
-                            },
-                        )
-                    },
-                )
-                put(
-                    "generationConfig",
-                    buildJsonObject {
-                        put("responseMimeType", "application/json")
-                        put("responseSchema", responseSchema)
-                        put(
-                            "thinkingConfig",
-                            buildJsonObject {
-                                put("thinkingLevel", thinkingLevel)
-                            },
-                        )
-                    },
-                )
-            }
-
-        private fun buildQuizGenerationUserPrompt(targetBand: TargetBand): String =
-            """
-            Generate one daily IELTS Academic practice quiz calibrated to ${targetBand.label} (band ${targetBand.numericValue}).
-            Requirements:
-            - Exactly 10 multiple-choice questions (A-D) balanced across VOCABULARY, GRAMMAR, PARAPHRASING, and READING.
-            - Tag each question with a matching `focusArea`:
-              * VOCABULARY: ACADEMIC_COLLOCATIONS, CONTEXT_NUANCE, or WORD_FORMATION
-              * GRAMMAR: COMPLEX_CLAUSES, TENSE_AND_ASPECT, or AGREEMENT_AND_MODIFIERS
-              * PARAPHRASING: SYNONYM_PRECISION, SENTENCE_TRANSFORMATION, or REGISTER_AND_TONE
-              * READING: MAIN_IDEA_AND_PURPOSE, INFERENCE_AND_ATTITUDE, or DETAIL_AND_EVIDENCE
-            - For READING questions, include a concise academic passage (2-4 sentences) in `passage`. For other categories, set `passage` to null.
-            - Each question must have exactly 4 distinct options, `correctOptionIndex` in 0..3, and a concise Traditional Chinese (繁體中文) explanation in `explanationZh` (keep key English words/phrases intact).
-            - Include 1 `translationPrompt` in Traditional Chinese (1-2 sentences, IELTS Writing Task 2 style, roughly 25-45 Chinese characters), 2-3 Band 7+ English `referenceTranslations`, and 2-3 concise English `keyHints`.
-            """.trimIndent()
-
-        private fun buildTranslationEvalUserPrompt(
-            chinesePrompt: String,
-            userTranslation: String,
-            referenceTranslations: List<String>,
-            targetBand: TargetBand,
-        ): String {
-            val references = referenceTranslations.joinToString(separator = "\n- ", prefix = "- ")
-            return """
-                Target Band: ${targetBand.label}
-                Chinese prompt:
-                $chinesePrompt
-
-                Reference translations:
-                $references
-
-                User's English translation:
-                $userTranslation
-                """.trimIndent()
-        }
-
         private companion object {
-            const val THINKING_LEVEL_MEDIUM = "MEDIUM"
-            const val THINKING_LEVEL_LOW = "LOW"
-            const val CONNECTION_PROBE_PROMPT = "Reply with JSON {\"status\":\"ok\"}."
-
-            val QUIZ_GENERATION_SYSTEM_INSTRUCTION =
-                """
-                You are an experienced IELTS Academic exam designer helping Traditional Chinese learners build a daily English habit.
-                Return strictly valid JSON matching the provided schema.
-                Use natural, accurate Traditional Chinese (繁體中文) for `explanationZh` and `chinesePrompt`, while keeping English expressions, collocations, and reference answers in idiomatic academic English.
-                Do not repeat trivial distractors; ensure each question has exactly one unambiguous best answer.
-                """.trimIndent()
-
-            val TRANSLATION_EVAL_SYSTEM_INSTRUCTION =
-                """
-                You are a friendly, pragmatic IELTS coach evaluating a Chinese-to-English translation sentence with a lenient semantic standard ("意思對就好").
-                Assign `verdict`:
-                - `PASS`: Core meaning is accurately conveyed, even with minor phrasing, article, or grammar variations.
-                - `CLOSE`: Partially accurate or understandable, but has noticeable nuance drift, awkward phrasing, or an omitted minor idea.
-                - `NEEDS_WORK`: Core meaning is incorrect, severely distorted, or missing major information.
-                Provide:
-                - `feedbackZh`: 1-2 encouraging sentences in Traditional Chinese (繁體中文).
-                - `tipsZh`: 1-2 concise, practical phrasing tips in Traditional Chinese (keeping key English words/phrases intact).
-                - `referenceTranslations`: 1-2 natural Band 7+ English versions.
-                - `weakFocusAreas`: 0-2 weaknesses from [CORE_MEANING_ACCURACY, NATURAL_ACADEMIC_PHRASING, TRANSLATION_GRAMMAR_STRUCTURE]. Use an empty array when `verdict` is `PASS` and no notable weakness remains.
-                Return strictly valid JSON matching the provided schema.
-                """.trimIndent()
-
-            val QUESTION_ITEM_SCHEMA: JsonObject =
-                buildJsonObject {
-                    put("type", "OBJECT")
-                    put(
-                        "properties",
-                        buildJsonObject {
-                            put(
-                                "category",
-                                buildJsonObject {
-                                    put("type", "STRING")
-                                    put("enum", JsonArray(QuestionCategory.entries.map { JsonPrimitive(it.name) }))
-                                },
-                            )
-                            put(
-                                "focusArea",
-                                buildJsonObject {
-                                    put("type", "STRING")
-                                    put("enum", JsonArray(FocusArea.mcqEntries.map { JsonPrimitive(it.name) }))
-                                },
-                            )
-                            put(
-                                "passage",
-                                buildJsonObject {
-                                    put("type", "STRING")
-                                    put("nullable", true)
-                                },
-                            )
-                            put("stem", buildJsonObject { put("type", "STRING") })
-                            put(
-                                "options",
-                                buildJsonObject {
-                                    put("type", "ARRAY")
-                                    put("minItems", QuizGenerationResponseParser.EXPECTED_OPTION_COUNT)
-                                    put("maxItems", QuizGenerationResponseParser.EXPECTED_OPTION_COUNT)
-                                    put("items", buildJsonObject { put("type", "STRING") })
-                                },
-                            )
-                            put("correctOptionIndex", buildJsonObject { put("type", "INTEGER") })
-                            put("explanationZh", buildJsonObject { put("type", "STRING") })
-                        },
-                    )
-                    put(
-                        "required",
-                        JsonArray(
-                            listOf(
-                                JsonPrimitive("category"),
-                                JsonPrimitive("focusArea"),
-                                JsonPrimitive("stem"),
-                                JsonPrimitive("options"),
-                                JsonPrimitive("correctOptionIndex"),
-                                JsonPrimitive("explanationZh"),
-                            ),
-                        ),
-                    )
-                }
-
-            val TRANSLATION_PROMPT_SCHEMA: JsonObject =
-                buildJsonObject {
-                    put("type", "OBJECT")
-                    put(
-                        "properties",
-                        buildJsonObject {
-                            put("chinesePrompt", buildJsonObject { put("type", "STRING") })
-                            put("referenceTranslations", stringArraySchema(minItems = 2))
-                            put("keyHints", stringArraySchema(minItems = 2))
-                        },
-                    )
-                    put(
-                        "required",
-                        JsonArray(
-                            listOf(
-                                JsonPrimitive("chinesePrompt"),
-                                JsonPrimitive("referenceTranslations"),
-                                JsonPrimitive("keyHints"),
-                            ),
-                        ),
-                    )
-                }
-
-            val QUIZ_GENERATION_SCHEMA: JsonObject =
-                buildJsonObject {
-                    put("type", "OBJECT")
-                    put(
-                        "properties",
-                        buildJsonObject {
-                            put(
-                                "questions",
-                                buildJsonObject {
-                                    put("type", "ARRAY")
-                                    put("minItems", QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT)
-                                    put("maxItems", QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT)
-                                    put("items", QUESTION_ITEM_SCHEMA)
-                                },
-                            )
-                            put("translationPrompt", TRANSLATION_PROMPT_SCHEMA)
-                        },
-                    )
-                    put("required", JsonArray(listOf(JsonPrimitive("questions"), JsonPrimitive("translationPrompt"))))
-                }
-
-            val TRANSLATION_EVAL_SCHEMA: JsonObject =
-                buildJsonObject {
-                    put("type", "OBJECT")
-                    put(
-                        "properties",
-                        buildJsonObject {
-                            put(
-                                "verdict",
-                                buildJsonObject {
-                                    put("type", "STRING")
-                                    put("enum", JsonArray(TranslationVerdict.entries.map { JsonPrimitive(it.name) }))
-                                },
-                            )
-                            put("feedbackZh", buildJsonObject { put("type", "STRING") })
-                            put("tipsZh", stringArraySchema(minItems = 1))
-                            put("referenceTranslations", stringArraySchema(minItems = 1))
-                            put(
-                                "weakFocusAreas",
-                                buildJsonObject {
-                                    put("type", "ARRAY")
-                                    put(
-                                        "items",
-                                        buildJsonObject {
-                                            put("type", "STRING")
-                                            put(
-                                                "enum",
-                                                JsonArray(FocusArea.translationEntries.map { JsonPrimitive(it.name) }),
-                                            )
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
-                    put(
-                        "required",
-                        JsonArray(
-                            listOf(
-                                JsonPrimitive("verdict"),
-                                JsonPrimitive("feedbackZh"),
-                                JsonPrimitive("tipsZh"),
-                                JsonPrimitive("referenceTranslations"),
-                                JsonPrimitive("weakFocusAreas"),
-                            ),
-                        ),
-                    )
-                }
-
-            val CONNECTION_PROBE_SCHEMA: JsonObject =
-                buildJsonObject {
-                    put("type", "OBJECT")
-                    put(
-                        "properties",
-                        buildJsonObject {
-                            put("status", buildJsonObject { put("type", "STRING") })
-                        },
-                    )
-                    put("required", JsonArray(listOf(JsonPrimitive("status"))))
-                }
-
-            fun stringArraySchema(minItems: Int): JsonObject =
-                buildJsonObject {
-                    put("type", "ARRAY")
-                    put("minItems", minItems)
-                    put("items", buildJsonObject { put("type", "STRING") })
-                }
+            const val LOG_TAG = "GeminiQuizClient"
         }
     }

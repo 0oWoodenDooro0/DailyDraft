@@ -14,17 +14,23 @@ import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.model.VocabularyEntry
 import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.QuizGenerationContext
 import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.TransactionRunner
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,6 +92,16 @@ class TodayViewModelTest {
             DailyQuizCoordinator(
                 dailyQuizRepository = repository,
                 categoryDifficultyCoordinator = difficultyCoordinator,
+                vocabularyBankCoordinator =
+                    VocabularyBankCoordinator(
+                        vocabularyRepository = FakeVocabularyRepository(),
+                        transactionRunner = TransactionRunner.Direct,
+                        quizAiClient = aiClient,
+                        quizSettingsRepository = settingsRepository,
+                        apiKeyStore = apiKeyStore,
+                        degradedEventLogger = DegradedEventLogger { _, _ -> },
+                        clock = clock,
+                    ),
                 quizSettingsRepository = settingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = aiClient,
@@ -725,6 +741,35 @@ class TodayViewModelTest {
         }
     }
 
+    private class FakeVocabularyRepository : VocabularyRepository {
+        private val state = MutableStateFlow<List<VocabularyEntry>>(emptyList())
+
+        override fun observeAll(): Flow<List<VocabularyEntry>> = state
+
+        override suspend fun getAll(): List<VocabularyEntry> = state.value
+
+        override suspend fun getByNormalizedWord(normalizedWord: String): VocabularyEntry? =
+            state.value.firstOrNull { it.normalizedWord == normalizedWord }
+
+        override suspend fun upsert(entry: VocabularyEntry) {
+            state.value = state.value.filterNot { it.normalizedWord == entry.normalizedWord } + entry
+        }
+
+        override suspend fun upsertAll(entries: List<VocabularyEntry>) {
+            val map = state.value.associateBy { it.normalizedWord }.toMutableMap()
+            entries.forEach { map[it.normalizedWord] = it }
+            state.value = map.values.toList()
+        }
+
+        override suspend fun deleteByNormalizedWord(normalizedWord: String) {
+            state.value = state.value.filterNot { it.normalizedWord == normalizedWord }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyList()
+        }
+    }
+
     private class FakeQuizAiClient : QuizAiClient {
         val generateCalls = AtomicInteger(0)
         val evalCalls = AtomicInteger(0)
@@ -734,7 +779,7 @@ class TodayViewModelTest {
         var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
 
         override suspend fun generateDailyQuiz(
-            targetBand: TargetBand,
+            context: QuizGenerationContext,
             modelId: String,
             apiKey: String,
         ): QuizAiResult<GeneratedDailyQuiz> {
@@ -790,6 +835,13 @@ class TodayViewModelTest {
                 ),
             )
         }
+
+        override suspend fun lookupVocabularyWords(
+            words: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
 
         override suspend fun testConnection(
             modelId: String,

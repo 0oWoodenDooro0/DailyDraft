@@ -9,6 +9,7 @@ import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.TransactionRunner
 import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import dagger.Binds
@@ -32,11 +33,19 @@ abstract class QuizModule {
         fun provideVocabularyBankCoordinator(
             vocabularyRepository: VocabularyRepository,
             transactionRunner: TransactionRunner,
+            quizAiClient: QuizAiClient,
+            quizSettingsRepository: QuizSettingsRepository,
+            apiKeyStore: ApiKeyStore,
+            degradedEventLogger: DegradedEventLogger,
             clock: Clock,
         ): VocabularyBankCoordinator =
             VocabularyBankCoordinator(
                 vocabularyRepository = vocabularyRepository,
                 transactionRunner = transactionRunner,
+                quizAiClient = quizAiClient,
+                quizSettingsRepository = quizSettingsRepository,
+                apiKeyStore = apiKeyStore,
+                degradedEventLogger = degradedEventLogger,
                 clock = clock,
             )
 
@@ -62,6 +71,7 @@ abstract class QuizModule {
         fun provideDailyQuizCoordinator(
             dailyQuizRepository: DailyQuizRepository,
             categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
+            vocabularyBankCoordinator: VocabularyBankCoordinator,
             quizSettingsRepository: QuizSettingsRepository,
             apiKeyStore: ApiKeyStore,
             quizAiClient: QuizAiClient,
@@ -71,6 +81,7 @@ abstract class QuizModule {
             DailyQuizCoordinator(
                 dailyQuizRepository = dailyQuizRepository,
                 categoryDifficultyCoordinator = categoryDifficultyCoordinator,
+                vocabularyBankCoordinator = vocabularyBankCoordinator,
                 quizSettingsRepository = quizSettingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = quizAiClient,

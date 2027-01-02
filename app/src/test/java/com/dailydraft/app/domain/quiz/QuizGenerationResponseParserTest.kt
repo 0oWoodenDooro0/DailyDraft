@@ -1,8 +1,10 @@
 package com.dailydraft.app.domain.quiz
 
 import com.dailydraft.app.domain.model.FocusArea
+import com.dailydraft.app.domain.model.McqKeyVocabulary
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -295,6 +297,135 @@ class QuizGenerationResponseParserTest {
         assertNull(parsed[7].focusArea)
         assertNull(parsed[8].focusArea)
     }
+
+    @Test
+    fun parsesValidKeyVocabularyAndToleratesLegacyOmissionWithoutDegradedLog() {
+        val warnings = mutableListOf<String>()
+        val logger = DegradedEventLogger { _, message -> warnings.add(message) }
+        val vocabArray =
+            buildJsonArray {
+                add(vocabItemJson("  Mitigate! ", " v. ", " 減輕 ", " mitigate the impact "))
+                add(vocabItemJson("pragmatic", "adj.", "務實的", "a pragmatic approach"))
+                add(vocabItemJson("ubiquitous", "adj.", "無所不在的", ""))
+            }
+        val questions =
+            (0 until 10).map { i ->
+                if (i == 0) {
+                    val base = validQuestionJson(stem = "Q0").toMutableMap()
+                    base["keyVocabulary"] = vocabArray
+                    JsonObject(base)
+                } else {
+                    validQuestionJson(stem = "Q$i")
+                }
+            }
+
+        val result = QuizGenerationResponseParser.parse(wrapInGeminiEnvelope(validQuizPayloadJson(questions)), logger)
+
+        assertTrue(result is QuizAiResult.Success)
+        val parsed = (result as QuizAiResult.Success).value.questions
+        assertEquals(
+            listOf(
+                McqKeyVocabulary("Mitigate", "v.", "減輕", "mitigate the impact"),
+                McqKeyVocabulary("pragmatic", "adj.", "務實的", "a pragmatic approach"),
+                McqKeyVocabulary("ubiquitous", "adj.", "無所不在的", ""),
+            ),
+            parsed[0].keyVocabulary,
+        )
+        assertTrue(parsed[1].keyVocabulary.isEmpty())
+        assertTrue("Expected no DEGRADED logs on valid or omitted keyVocabulary: $warnings", warnings.isEmpty())
+    }
+
+    @Test
+    fun clampsDropsMalformedDuplicatesAndLogsDegradedForKeyVocabularyWithoutFailingQuiz() {
+        val warnings = mutableListOf<String>()
+        val logger = DegradedEventLogger { _, message -> warnings.add(message) }
+        val noisyVocab =
+            buildJsonArray {
+                add(vocabItemJson("mitigate", "v.", "減輕", "mitigate risks"))
+                add(vocabItemJson("MITIGATE!", "v.", "重複詞", "duplicate"))
+                add(vocabItemJson("   ", "n.", "空白詞", ""))
+                add(vocabItemJson("!!!", "n.", "標點詞", ""))
+                add(vocabItemJson("missingMeaning", "n.", "   ", ""))
+                add(JsonPrimitive("not-an-object"))
+                add(vocabItemJson("resilient", "adj.", "有韌性的", "resilient economy"))
+                add(vocabItemJson("alleviate", "v.", "緩解", "alleviate poverty"))
+                add(vocabItemJson("exacerbate", "v.", "加劇", "exacerbate tensions"))
+                add(vocabItemJson("sustainable", "adj.", "永續的", "sustainable growth"))
+                add(vocabItemJson("extraOverflow", "n.", "超出上限", "should be clamped"))
+            }
+        val questions =
+            (0 until 10).map { i ->
+                when (i) {
+                    0 -> {
+                        val base = validQuestionJson(stem = "Q0").toMutableMap()
+                        base["keyVocabulary"] = noisyVocab
+                        JsonObject(base)
+                    }
+
+                    1 -> {
+                        val base = validQuestionJson(stem = "Q1").toMutableMap()
+                        base["keyVocabulary"] = JsonPrimitive("not-an-array")
+                        JsonObject(base)
+                    }
+
+                    2 -> {
+                        val base = validQuestionJson(stem = "Q2").toMutableMap()
+                        base["keyVocabulary"] =
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("word", "coherent")
+                                        put("partOfSpeech", JsonPrimitive(123))
+                                        put("meaningZh", "連貫的")
+                                        put("collocationOrExample", JsonNull)
+                                    },
+                                )
+                            }
+                        JsonObject(base)
+                    }
+
+                    3 -> {
+                        val base = validQuestionJson(stem = "Q3").toMutableMap()
+                        base["keyVocabulary"] = JsonNull
+                        JsonObject(base)
+                    }
+
+                    else -> {
+                        validQuestionJson(stem = "Q$i")
+                    }
+                }
+            }
+
+        val result = QuizGenerationResponseParser.parse(wrapInGeminiEnvelope(validQuizPayloadJson(questions)), logger)
+
+        assertTrue(result is QuizAiResult.Success)
+        val parsed = (result as QuizAiResult.Success).value.questions
+        assertEquals(
+            listOf("mitigate", "resilient", "alleviate", "exacerbate", "sustainable"),
+            parsed[0].keyVocabulary.map { it.word },
+        )
+        assertTrue(parsed[1].keyVocabulary.isEmpty())
+        assertEquals(
+            listOf(McqKeyVocabulary("coherent", "", "連貫的", "")),
+            parsed[2].keyVocabulary,
+        )
+        assertTrue(parsed[3].keyVocabulary.isEmpty())
+        assertTrue(warnings.size >= 3)
+        assertTrue(warnings.all { it.contains("status=\"DEGRADED\"") })
+    }
+
+    private fun vocabItemJson(
+        word: String,
+        partOfSpeech: String,
+        meaningZh: String,
+        collocationOrExample: String,
+    ): JsonObject =
+        buildJsonObject {
+            put("word", word)
+            put("partOfSpeech", partOfSpeech)
+            put("meaningZh", meaningZh)
+            put("collocationOrExample", collocationOrExample)
+        }
 
     private fun assertInvalid(result: QuizAiResult<GeneratedDailyQuiz>) {
         assertTrue("Expected Failure but got $result", result is QuizAiResult.Failure)

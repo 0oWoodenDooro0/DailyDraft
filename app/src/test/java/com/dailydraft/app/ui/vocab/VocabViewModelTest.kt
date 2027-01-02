@@ -3,9 +3,21 @@ package com.dailydraft.app.ui.vocab
 import com.dailydraft.app.domain.model.FlashcardRating
 import com.dailydraft.app.domain.model.LookupStatus
 import com.dailydraft.app.domain.model.MasteryState
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.QuizSettings
+import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.VocabularyEntry
 import com.dailydraft.app.domain.model.VocabularyFilter
+import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.QuizGenerationContext
+import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
+import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.TransactionRunner
 import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
 import kotlinx.coroutines.Dispatchers
@@ -34,16 +46,24 @@ class VocabViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val fixedClock = Clock.fixed(Instant.parse("2027-01-02T08:00:00Z"), ZoneId.of("UTC"))
     private lateinit var repository: FakeVocabularyRepository
+    private lateinit var aiClient: FakeQuizAiClient
+    private lateinit var apiKeyStore: FakeApiKeyStore
     private lateinit var coordinator: VocabularyBankCoordinator
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         repository = FakeVocabularyRepository()
+        aiClient = FakeQuizAiClient()
+        apiKeyStore = FakeApiKeyStore("AIzaSyTestKey")
         coordinator =
             VocabularyBankCoordinator(
                 vocabularyRepository = repository,
                 transactionRunner = TransactionRunner.Direct,
+                quizAiClient = aiClient,
+                quizSettingsRepository = FakeQuizSettingsRepository(QuizSettings()),
+                apiKeyStore = apiKeyStore,
+                degradedEventLogger = DegradedEventLogger { _, _ -> },
                 clock = fixedClock,
             )
     }
@@ -270,6 +290,111 @@ class VocabViewModelTest {
             assertTrue(session.isPracticeMode)
             assertEquals(listOf("mitigate"), session.queue.map { it.normalizedWord })
         }
+
+    @Test
+    fun enrichPendingLookupsUpdatesUiStateAndReportsPartialOrFailureFeedback() =
+        runTest {
+            repository.setEntries(
+                listOf(
+                    sampleEntry("mitigate", MasteryState.UNFAMILIAR, LookupStatus.PENDING, "", "2027-01-02"),
+                    sampleEntry("alleviate", MasteryState.UNFAMILIAR, LookupStatus.PENDING, "", "2027-01-02"),
+                ),
+            )
+            aiClient.nextLookupResult =
+                QuizAiResult.Success(
+                    listOf(VocabularyLookupItem("mitigate", "v.", "減輕", "mitigate risks")),
+                )
+            val vm = createViewModel()
+            runCurrent()
+
+            vm.onEnrichPendingLookups()
+            runCurrent()
+            assertFalse(vm.uiState.value.isEnrichingPending)
+            assertEquals(1, vm.uiState.value.summary.pendingLookupCount)
+            assertEquals(
+                "已補齊 1/2 筆釋義，仍有 1 筆待查。",
+                vm.uiState.value.feedbackMessage,
+            )
+
+            aiClient.nextLookupResult = QuizAiResult.Failure(QuizAiError.Offline)
+            vm.onEnrichPendingLookups()
+            runCurrent()
+            assertFalse(vm.uiState.value.isEnrichingPending)
+            assertTrue(
+                vm.uiState.value.feedbackMessage
+                    .orEmpty()
+                    .contains("補齊釋義失敗"),
+            )
+        }
+
+    private class FakeQuizAiClient : QuizAiClient {
+        var nextLookupResult: QuizAiResult<List<VocabularyLookupItem>> = QuizAiResult.Success(emptyList())
+
+        override suspend fun generateDailyQuiz(
+            context: QuizGenerationContext,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<GeneratedDailyQuiz> = throw NotImplementedError()
+
+        override suspend fun evaluateTranslation(
+            chinesePrompt: String,
+            userTranslation: String,
+            referenceTranslations: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<TranslationEvaluationResult> = throw NotImplementedError()
+
+        override suspend fun lookupVocabularyWords(
+            words: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> = nextLookupResult
+
+        override suspend fun testConnection(
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<Unit> = QuizAiResult.Success(Unit)
+    }
+
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
+        private val flow = MutableStateFlow(initial)
+
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
+
+        override fun getQuizSettings(): QuizSettings = flow.value
+
+        override fun saveQuizSettings(settings: QuizSettings) {
+            flow.value = settings
+        }
+    }
+
+    private class FakeApiKeyStore(
+        initialKey: String?,
+    ) : ApiKeyStore {
+        private var key: String? = initialKey
+        private val flow = MutableStateFlow(!initialKey.isNullOrBlank())
+
+        override fun observeHasApiKey(): Flow<Boolean> = flow
+
+        override fun hasApiKey(): Boolean = !key.isNullOrBlank()
+
+        override fun getApiKey(): String? = key
+
+        override fun saveApiKey(rawKey: String): Result<Unit> {
+            key = rawKey.trim()
+            flow.value = hasApiKey()
+            return Result.success(Unit)
+        }
+
+        override fun clearApiKey() {
+            key = null
+            flow.value = false
+        }
+    }
 
     private fun sampleEntry(
         word: String,
