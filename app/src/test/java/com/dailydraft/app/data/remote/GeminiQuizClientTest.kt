@@ -29,6 +29,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 class GeminiQuizClientTest {
@@ -258,6 +260,41 @@ class GeminiQuizClientTest {
             val result = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
 
             assertEquals(QuizAiResult.Failure(QuizAiError.NetworkTimeout), result)
+        }
+
+    @Test
+    fun mapsTransportConnectivityFailuresToOffline() =
+        runTest(testDispatcher) {
+            val exceptions =
+                listOf(
+                    UnknownHostException("Unable to resolve host"),
+                    ConnectException("Failed to connect"),
+                )
+
+            exceptions.forEach { failure ->
+                val offlineOkHttp =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { throw failure }
+                        .build()
+                val offlineClient =
+                    GeminiQuizClient(
+                        transport =
+                            GeminiRestTransport(
+                                okHttpClient = offlineOkHttp,
+                                baseUrl = server.url("/").toString().trimEnd('/'),
+                            ),
+                        ioDispatcher = testDispatcher,
+                    )
+
+                val result = offlineClient.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+
+                assertEquals(
+                    "Expected Offline for ${failure::class.simpleName}",
+                    QuizAiResult.Failure(QuizAiError.Offline),
+                    result,
+                )
+            }
         }
 
     @Test

@@ -325,6 +325,67 @@ class DailyQuizCoordinatorTest {
             assertNull(coordinator.updateTranslationDraft("2099-01-01", "x"))
         }
 
+    @Test
+    fun submitTranslationDoesNotCorruptQuizRegeneratedWhileEvaluationInFlight() =
+        runTest {
+            coordinator.ensureTodayQuizLoaded()
+            val dateKey = coordinator.todayDateKey()
+            // Answer all 10 MCQs on the original quiz so a stale evaluation would also auto-complete.
+            (0 until 10).forEach { idx -> coordinator.answerMcq(dateKey, idx, idx % 4) }
+
+            val evalGate = CompletableDeferred<Unit>()
+            aiClient.evalGate = evalGate
+
+            val submitDeferred =
+                async { coordinator.submitTranslationForEvaluation(dateKey, "Old quiz translation.") }
+            testScheduler.runCurrent()
+
+            // Regenerate the quiz with a new timestamp before the evaluation finishes.
+            clock.millisValue = initialMillis + 60_000L
+            val regenResult = coordinator.regenerateTodayQuiz()
+            assertTrue(regenResult is DailyQuizLoadResult.Ready)
+            val regenerated = (regenResult as DailyQuizLoadResult.Ready).quiz
+
+            // Now let the stale evaluation complete.
+            evalGate.complete(Unit)
+            val submitResult = submitDeferred.await()
+
+            val persistedAfterEval = repository.getByDate(dateKey)!!
+            assertEquals(TranslationSubmitResult.QuizReplaced, submitResult)
+            assertEquals(regenerated.createdAt, persistedAfterEval.createdAt)
+            assertNull(persistedAfterEval.translationEvaluation)
+            assertNull(persistedAfterEval.completedAt)
+        }
+
+    @Test
+    fun submitTranslationReturnsQuizReplacedWhenPromptChangesWithSameCreatedAt() =
+        runTest {
+            coordinator.ensureTodayQuizLoaded()
+            val dateKey = coordinator.todayDateKey()
+            val original = repository.getByDate(dateKey)!!
+            val evalGate = CompletableDeferred<Unit>()
+            aiClient.evalGate = evalGate
+
+            val submitDeferred =
+                async { coordinator.submitTranslationForEvaluation(dateKey, "Old prompt translation.") }
+            testScheduler.runCurrent()
+
+            val replaced =
+                original.copy(
+                    translationPrompt =
+                        original.translationPrompt.copy(
+                            chinesePrompt = "全新的翻譯題目。",
+                        ),
+                )
+            repository.upsert(replaced)
+
+            evalGate.complete(Unit)
+            val submitResult = submitDeferred.await()
+
+            assertEquals(TranslationSubmitResult.QuizReplaced, submitResult)
+            assertEquals(replaced, repository.getByDate(dateKey))
+        }
+
     private suspend fun completeTodayQuizViaSelfCheck(): DailyQuiz {
         coordinator.ensureTodayQuizLoaded()
         return answerAllMcqsAndSelfCheck(coordinator.todayDateKey())
@@ -407,6 +468,7 @@ class DailyQuizCoordinatorTest {
         val generateCalls = AtomicInteger(0)
         val evalCalls = AtomicInteger(0)
         var generateGate: CompletableDeferred<Unit>? = null
+        var evalGate: CompletableDeferred<Unit>? = null
         var nextGenerateResult: QuizAiResult<GeneratedDailyQuiz>? = null
         var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
         var lastEvalBand: TargetBand? = null
@@ -453,6 +515,7 @@ class DailyQuizCoordinatorTest {
         ): QuizAiResult<TranslationEvaluationResult> {
             evalCalls.incrementAndGet()
             lastEvalBand = targetBand
+            evalGate?.await()
             return nextEvalResult ?: QuizAiResult.Success(
                 TranslationEvaluationResult(
                     verdict = TranslationVerdict.PASS,

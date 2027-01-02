@@ -195,6 +195,15 @@ class LocalBackupValidatorTest {
                 json.encodeToString(
                     validQuestions.replaceFirst { it.copy(selectedOptionIndex = 4) },
                 ),
+                json.encodeToString(
+                    validQuestions.replaceFirst { it.copy(index = 1) },
+                ),
+                json.encodeToString(
+                    validQuestions.replaceFirst { it.copy(index = -1) },
+                ),
+                json.encodeToString(
+                    validQuestions.replaceFirst { it.copy(index = 10) },
+                ),
                 json
                     .encodeToString(validQuestions)
                     .replace("VOCABULARY", "LISTENING"),

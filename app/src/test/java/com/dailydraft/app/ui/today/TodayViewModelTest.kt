@@ -17,6 +17,7 @@ import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.review.TransactionRunner
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -372,6 +373,72 @@ class TodayViewModelTest {
             assertEquals(TargetBand.BAND_8_0, vm.uiState.value.targetBand)
         }
 
+    @Test
+    fun regenerateIsIgnoredWhileTranslationEvaluationIsInFlight() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Draft for eval.")
+            val evalGate = CompletableDeferred<Unit>()
+            aiClient.evalGate = evalGate
+
+            vm.onSubmitTranslation()
+            runCurrent()
+            assertTrue(vm.uiState.value.isEvaluatingTranslation)
+
+            // Both direct regenerate and confirm regenerate must be ignored during evaluation.
+            vm.onRegenerateQuiz()
+            vm.onConfirmRegenerate()
+            runCurrent()
+            assertFalse(vm.uiState.value.showRegenerateConfirmDialog)
+            assertFalse(vm.uiState.value.isRegenerating)
+            assertEquals(1, aiClient.generateCalls.get())
+
+            evalGate.complete(Unit)
+            runCurrent()
+            assertFalse(vm.uiState.value.isEvaluatingTranslation)
+            assertNotNull(
+                vm.uiState.value.quiz!!
+                    .translationEvaluation,
+            )
+        }
+
+    @Test
+    fun staleTranslationEvaluationClearsSpinnerWithoutErrorWhenQuizReplacedExternally() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Draft for replaced quiz.")
+            val evalGate = CompletableDeferred<Unit>()
+            aiClient.evalGate = evalGate
+
+            vm.onSubmitTranslation()
+            runCurrent()
+            assertTrue(vm.uiState.value.isEvaluatingTranslation)
+
+            clock.millisValue += 60_000L
+            coordinator.regenerateTodayQuiz()
+            runCurrent()
+            val replacedQuiz = repository.getByDate("2027-01-02")!!
+
+            evalGate.complete(Unit)
+            runCurrent()
+
+            assertFalse(vm.uiState.value.isEvaluatingTranslation)
+            assertNull(vm.uiState.value.translationErrorMessage)
+            assertEquals(
+                replacedQuiz.createdAt,
+                vm.uiState.value.quiz!!
+                    .createdAt,
+            )
+            assertNull(
+                vm.uiState.value.quiz!!
+                    .translationEvaluation,
+            )
+        }
+
     private class MutableClock(
         var millisValue: Long,
         private val zoneId: ZoneId,
@@ -443,6 +510,7 @@ class TodayViewModelTest {
     private class FakeQuizAiClient : QuizAiClient {
         val generateCalls = AtomicInteger(0)
         val evalCalls = AtomicInteger(0)
+        var evalGate: CompletableDeferred<Unit>? = null
         var nextGenerateResult: QuizAiResult<GeneratedDailyQuiz>? = null
         var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
 
@@ -486,6 +554,7 @@ class TodayViewModelTest {
             apiKey: String,
         ): QuizAiResult<TranslationEvaluationResult> {
             evalCalls.incrementAndGet()
+            evalGate?.await()
             return nextEvalResult ?: QuizAiResult.Success(
                 TranslationEvaluationResult(
                     verdict = TranslationVerdict.PASS,

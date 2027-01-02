@@ -113,8 +113,6 @@ class SettingsViewModel
             }
         }
 
-        // Intentional persistence fault-isolation boundary: unexpected failures emit non-secret DEGRADED logs.
-        @Suppress("TooGenericExceptionCaught")
         fun onTargetBandSelected(targetBand: TargetBand) {
             val currentPersisted = quizSettingsRepository.getQuizSettings()
             try {
@@ -129,25 +127,29 @@ class SettingsViewModel
                             ),
                     )
                 }
-            } catch (e: Exception) {
-                degradedEventLogger.warn(
-                    LOG_TAG,
-                    "status=\"DEGRADED\" event=\"target_band_save_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
-                )
-                _uiState.update {
-                    it.copy(
-                        targetBandFeedback =
-                            SettingsFeedback(
-                                message = "Could not save target band preference.",
-                                tone = FeedbackTone.ERROR,
-                            ),
-                    )
-                }
+            } catch (e: IllegalArgumentException) {
+                logTargetBandSaveFailed(e)
+            } catch (e: IllegalStateException) {
+                logTargetBandSaveFailed(e)
             }
         }
 
-        // Intentional persistence fault-isolation boundary: validation & storage failures map to user feedback.
-        @Suppress("TooGenericExceptionCaught")
+        private fun logTargetBandSaveFailed(e: RuntimeException) {
+            degradedEventLogger.warn(
+                LOG_TAG,
+                "status=\"DEGRADED\" event=\"target_band_save_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+            )
+            _uiState.update {
+                it.copy(
+                    targetBandFeedback =
+                        SettingsFeedback(
+                            message = "Could not save target band preference.",
+                            tone = FeedbackTone.ERROR,
+                        ),
+                )
+            }
+        }
+
         fun onModelAction(action: ModelAction) {
             when (action) {
                 is ModelAction.GeneratorIdChanged -> {
@@ -188,7 +190,7 @@ class SettingsViewModel
                                     ),
                             )
                         }
-                    } catch (e: Exception) {
+                    } catch (e: IllegalStateException) {
                         degradedEventLogger.warn(
                             LOG_TAG,
                             "status=\"DEGRADED\" event=\"model_settings_save_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",

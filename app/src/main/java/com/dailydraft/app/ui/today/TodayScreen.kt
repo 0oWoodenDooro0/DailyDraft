@@ -114,6 +114,7 @@ fun TodayScreen(
                 dateKey = uiState.dateKey,
                 canRegenerate = uiState.canRegenerate,
                 isRegenerating = uiState.isRegenerating,
+                isEvaluatingTranslation = uiState.isEvaluatingTranslation,
                 showSummaryButton = uiState.quiz?.isCompleted == true && !uiState.isShowingSummary,
                 onRegenerate = onRegenerateQuiz,
                 onViewSummary = { onToggleSummary(true) },
@@ -155,6 +156,7 @@ private fun TodayTopBar(
     dateKey: String,
     canRegenerate: Boolean,
     isRegenerating: Boolean,
+    isEvaluatingTranslation: Boolean,
     showSummaryButton: Boolean,
     onRegenerate: () -> Unit,
     onViewSummary: () -> Unit,
@@ -184,7 +186,7 @@ private fun TodayTopBar(
             if (canRegenerate) {
                 IconButton(
                     onClick = onRegenerate,
-                    enabled = !isRegenerating,
+                    enabled = !isRegenerating && !isEvaluatingTranslation,
                 ) {
                     if (isRegenerating) {
                         CircularProgressIndicator(

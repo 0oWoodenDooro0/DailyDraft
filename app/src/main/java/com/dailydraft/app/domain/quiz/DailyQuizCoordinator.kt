@@ -39,6 +39,8 @@ sealed interface TranslationSubmitResult {
 
     data object QuizNotFound : TranslationSubmitResult
 
+    data object QuizReplaced : TranslationSubmitResult
+
     data class Error(
         val error: QuizAiError,
     ) : TranslationSubmitResult
@@ -169,26 +171,27 @@ class DailyQuizCoordinator(
 
             is QuizAiResult.Success -> {
                 val value = evalResult.value
-                val savedQuiz =
-                    transactionRunner.runInTransaction {
-                        val latest = dailyQuizRepository.getByDate(dateKey) ?: return@runInTransaction null
-                        val evaluation =
-                            TranslationEvaluation(
-                                verdict = value.verdict,
-                                feedbackZh = value.feedbackZh,
-                                tipsZh = value.tipsZh,
-                                referenceTranslations = value.referenceTranslations,
-                                evaluatedAt = clock.millis(),
-                                modelId = evalModelId,
-                            )
-                        val updated = withAutoCompletedAt(latest.copy(translationEvaluation = evaluation))
-                        dailyQuizRepository.upsert(updated)
-                        updated
+                transactionRunner.runInTransaction {
+                    val latest =
+                        dailyQuizRepository.getByDate(dateKey)
+                            ?: return@runInTransaction TranslationSubmitResult.QuizNotFound
+                    if (latest.createdAt != quizWithDraft.createdAt ||
+                        latest.translationPrompt != quizWithDraft.translationPrompt
+                    ) {
+                        return@runInTransaction TranslationSubmitResult.QuizReplaced
                     }
-                if (savedQuiz == null) {
-                    TranslationSubmitResult.QuizNotFound
-                } else {
-                    TranslationSubmitResult.Success(savedQuiz)
+                    val evaluation =
+                        TranslationEvaluation(
+                            verdict = value.verdict,
+                            feedbackZh = value.feedbackZh,
+                            tipsZh = value.tipsZh,
+                            referenceTranslations = value.referenceTranslations,
+                            evaluatedAt = clock.millis(),
+                            modelId = evalModelId,
+                        )
+                    val updated = withAutoCompletedAt(latest.copy(translationEvaluation = evaluation))
+                    dailyQuizRepository.upsert(updated)
+                    TranslationSubmitResult.Success(updated)
                 }
             }
         }

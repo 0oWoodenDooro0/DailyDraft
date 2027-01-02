@@ -146,15 +146,22 @@ object LocalBackupValidator {
                 return false
             }
         if (questions.size != QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT) return false
+        val validIndexRange = 0 until QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT
+        val seenIndices = HashSet<Int>(questions.size)
         val validOptionRange = 0 until QuizGenerationResponseParser.EXPECTED_OPTION_COUNT
         return questions.all { question ->
+            val hasValidIndex = question.index in validIndexRange && seenIndices.add(question.index)
             val hasValidOptions =
                 question.options.size == QuizGenerationResponseParser.EXPECTED_OPTION_COUNT &&
                     question.options.all { it.isNotBlank() }
             val hasValidSelected =
                 question.selectedOptionIndex == null || question.selectedOptionIndex in validOptionRange
             val hasValidText = question.stem.isNotBlank() && question.explanationZh.isNotBlank()
-            hasValidOptions && hasValidSelected && hasValidText && question.correctOptionIndex in validOptionRange
+            hasValidIndex &&
+                hasValidOptions &&
+                hasValidSelected &&
+                hasValidText &&
+                question.correctOptionIndex in validOptionRange
         }
     }
 

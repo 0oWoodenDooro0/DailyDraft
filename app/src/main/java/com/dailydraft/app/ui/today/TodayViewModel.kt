@@ -232,7 +232,7 @@ class TodayViewModel
         fun onRegenerateQuiz() {
             val state = _uiState.value
             val quiz = state.quiz ?: return
-            if (quiz.isCompleted || state.isRegenerating) return
+            if (quiz.isCompleted || state.isRegenerating || state.isEvaluatingTranslation) return
             if (state.hasProgress) {
                 _uiState.update { it.copy(showRegenerateConfirmDialog = true) }
             } else {
@@ -243,7 +243,7 @@ class TodayViewModel
         fun onConfirmRegenerate() {
             val state = _uiState.value
             val quiz = state.quiz ?: return
-            if (quiz.isCompleted || state.isRegenerating) {
+            if (quiz.isCompleted || state.isRegenerating || state.isEvaluatingTranslation) {
                 _uiState.update { it.copy(showRegenerateConfirmDialog = false) }
                 return
             }
@@ -291,10 +291,11 @@ class TodayViewModel
 
         companion object {
             private const val DRAFT_SAVE_DEBOUNCE_MS = 300L
-            private const val BLANK_TRANSLATION_MESSAGE =
-                "Please write your English translation before checking with AI."
         }
     }
+
+private const val BLANK_TRANSLATION_MESSAGE =
+    "Please write your English translation before checking with AI."
 
 private fun applyReadyQuiz(
     state: TodayUiState,
@@ -327,7 +328,7 @@ private fun applyTranslationSubmitResult(
         TranslationSubmitResult.BlankInput -> {
             state.copy(
                 isEvaluatingTranslation = false,
-                translationErrorMessage = "Please write your English translation before checking with AI.",
+                translationErrorMessage = BLANK_TRANSLATION_MESSAGE,
             )
         }
 
@@ -342,6 +343,13 @@ private fun applyTranslationSubmitResult(
             state.copy(
                 isEvaluatingTranslation = false,
                 translationErrorMessage = "Today's quiz could not be found. Please retry loading.",
+            )
+        }
+
+        TranslationSubmitResult.QuizReplaced -> {
+            state.copy(
+                isEvaluatingTranslation = false,
+                translationErrorMessage = null,
             )
         }
 
