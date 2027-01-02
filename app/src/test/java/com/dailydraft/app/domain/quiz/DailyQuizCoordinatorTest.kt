@@ -1,6 +1,7 @@
 package com.dailydraft.app.domain.quiz
 
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
@@ -263,12 +264,17 @@ class DailyQuizCoordinatorTest {
                         feedbackZh = "第一次回饋",
                         tipsZh = listOf("建議一"),
                         referenceTranslations = listOf("Reference one."),
+                        weakFocusAreas = listOf(FocusArea.CORE_MEANING_ACCURACY),
                     ),
                 )
             val firstOk = coordinator.submitTranslationForEvaluation(dateKey, "Second attempt.")
             assertTrue(firstOk is TranslationSubmitResult.Success)
             val quizAfterFirst = (firstOk as TranslationSubmitResult.Success).quiz
             assertEquals(TranslationVerdict.NEEDS_WORK, quizAfterFirst.translationEvaluation!!.verdict)
+            assertEquals(
+                listOf(FocusArea.CORE_MEANING_ACCURACY),
+                quizAfterFirst.translationEvaluation!!.weakFocusAreas,
+            )
             assertEquals(initialMillis, quizAfterFirst.translationEvaluation!!.evaluatedAt)
             assertNull(quizAfterFirst.completedAt)
 

@@ -1,5 +1,6 @@
 package com.dailydraft.app.domain.quiz
 
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import kotlinx.serialization.json.JsonArray
@@ -230,6 +231,71 @@ class QuizGenerationResponseParserTest {
         assertEquals(listOf("public transport"), prompt.keyHints)
     }
 
+    @Test
+    fun parsesValidFocusAreaAndDegradesGracefullyOnUnknownMismatchedOrMalformedFocusArea() {
+        val questions =
+            (0 until 10).map { i ->
+                when (i) {
+                    0 -> {
+                        validQuestionJson(category = "VOCABULARY", focusArea = "ACADEMIC_COLLOCATIONS", stem = "Q0")
+                    }
+
+                    1 -> {
+                        validQuestionJson(category = "GRAMMAR", focusArea = "COMPLEX_CLAUSES", stem = "Q1")
+                    }
+
+                    2 -> {
+                        validQuestionJson(category = "PARAPHRASING", focusArea = "SYNONYM_PRECISION", stem = "Q2")
+                    }
+
+                    3 -> {
+                        validQuestionJson(
+                            category = "READING",
+                            passage = "Short text.",
+                            focusArea = "INFERENCE_AND_ATTITUDE",
+                            stem = "Q3",
+                        )
+                    }
+
+                    4 -> {
+                        validQuestionJson(category = "VOCABULARY", focusArea = "COMPLEX_CLAUSES", stem = "Q4")
+                    }
+
+                    5 -> {
+                        validQuestionJson(category = "GRAMMAR", focusArea = "UNKNOWN_SKILL", stem = "Q5")
+                    }
+
+                    6 -> {
+                        validQuestionJson(category = "READING", passage = "Short text.", focusArea = null, stem = "Q6")
+                    }
+
+                    7 -> {
+                        val base = validQuestionJson(category = "PARAPHRASING", stem = "Q7").toMutableMap()
+                        base["focusArea"] = JsonPrimitive(42)
+                        JsonObject(base)
+                    }
+
+                    else -> {
+                        validQuestionJson(category = "VOCABULARY", stem = "Q$i")
+                    }
+                }
+            }
+
+        val result = QuizGenerationResponseParser.parse(wrapInGeminiEnvelope(validQuizPayloadJson(questions)))
+
+        assertTrue(result is QuizAiResult.Success)
+        val parsed = (result as QuizAiResult.Success).value.questions
+        assertEquals(FocusArea.ACADEMIC_COLLOCATIONS, parsed[0].focusArea)
+        assertEquals(FocusArea.COMPLEX_CLAUSES, parsed[1].focusArea)
+        assertEquals(FocusArea.SYNONYM_PRECISION, parsed[2].focusArea)
+        assertEquals(FocusArea.INFERENCE_AND_ATTITUDE, parsed[3].focusArea)
+        assertNull(parsed[4].focusArea)
+        assertNull(parsed[5].focusArea)
+        assertNull(parsed[6].focusArea)
+        assertNull(parsed[7].focusArea)
+        assertNull(parsed[8].focusArea)
+    }
+
     private fun assertInvalid(result: QuizAiResult<GeneratedDailyQuiz>) {
         assertTrue("Expected Failure but got $result", result is QuizAiResult.Failure)
         assertTrue((result as QuizAiResult.Failure).error is QuizAiError.InvalidResponse)
@@ -250,6 +316,7 @@ class QuizGenerationResponseParserTest {
 
     private fun validQuestionJson(
         category: String = "VOCABULARY",
+        focusArea: String? = null,
         passage: String? = null,
         stem: String = "Which option best completes the sentence?",
         options: List<String> = listOf("Option A", "Option B", "Option C", "Option D"),
@@ -258,6 +325,9 @@ class QuizGenerationResponseParserTest {
     ): JsonObject =
         buildJsonObject {
             put("category", category)
+            if (focusArea != null) {
+                put("focusArea", focusArea)
+            }
             if (passage == null) {
                 put("passage", JsonNull)
             } else {

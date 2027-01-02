@@ -1,12 +1,16 @@
 package com.dailydraft.app.ui.history
 
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
+import com.dailydraft.app.domain.model.SkillPillar
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.model.TrendDirection
+import com.dailydraft.app.domain.model.TrendWindow
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,7 +63,236 @@ class HistoryViewModelTest {
             assertEquals(0, state.stats.completedQuizCount)
             assertNull(state.stats.mcqAccuracyPercent)
             assertNull(state.stats.translationPassRatePercent)
+            assertEquals(TrendWindow.RECENT_7, state.selectedWindow)
+            assertEquals(TrendWindow.RECENT_7, state.weaknessTrend.window)
+            assertEquals(0, state.weaknessTrend.totalCompletedCount)
+            assertEquals(0, state.weaknessTrend.windowCompletedCount)
+            assertTrue(state.weaknessTrend.dailyPoints.isEmpty())
+            assertTrue(state.weaknessTrend.priorityWeaknesses.isEmpty())
+            assertTrue(state.weaknessTrend.hasInsufficientSamplesForPriority)
+            assertTrue(state.quizWeaknessLabels.isEmpty())
         }
+
+    @Test
+    fun singleCompletedQuizProducesSinglePointWithInsufficientDeltaData() =
+        runTest {
+            val vm = HistoryViewModel(repository, fixedClock)
+            repository.setQuizzes(
+                listOf(
+                    sampleQuiz(
+                        dateKey = "2027-01-02",
+                        correctCount = 8,
+                        verdict = TranslationVerdict.PASS,
+                        completedAt = 1_000L,
+                    ),
+                ),
+            )
+            runCurrent()
+
+            val trend = vm.uiState.value.weaknessTrend
+            assertEquals(1, trend.totalCompletedCount)
+            assertEquals(1, trend.windowCompletedCount)
+            assertEquals(80, trend.averageMcqAccuracyPercent)
+            assertEquals(1, trend.dailyPoints.size)
+            assertEquals("2027-01-02", trend.dailyPoints.single().dateKey)
+            assertEquals(80, trend.dailyPoints.single().mcqAccuracyPercent)
+            assertTrue(trend.pillarTrends.all { it.direction == TrendDirection.INSUFFICIENT_DATA })
+            assertTrue(trend.pillarTrends.all { it.recentDeltaPercent == null })
+        }
+
+    @Test
+    fun switchingTrendWindowRecomputesReportAndReactsToQuizUpdates() =
+        runTest {
+            val vm = HistoryViewModel(repository, fixedClock)
+            val tenQuizzes =
+                (1..10).map { day ->
+                    val dateKey = "2026-12-%02d".format(day)
+                    sampleQuiz(
+                        dateKey = dateKey,
+                        correctCount = if (day <= 5) 5 else 9,
+                        verdict = TranslationVerdict.PASS,
+                        completedAt = day * 1_000L,
+                    )
+                }
+            repository.setQuizzes(tenQuizzes)
+            runCurrent()
+
+            val initial = vm.uiState.value
+            assertEquals(TrendWindow.RECENT_7, initial.selectedWindow)
+            assertEquals(10, initial.weaknessTrend.totalCompletedCount)
+            assertEquals(7, initial.weaknessTrend.windowCompletedCount)
+            assertEquals(
+                listOf(
+                    "2026-12-04",
+                    "2026-12-05",
+                    "2026-12-06",
+                    "2026-12-07",
+                    "2026-12-08",
+                    "2026-12-09",
+                    "2026-12-10",
+                ),
+                initial.weaknessTrend.dailyPoints.map { it.dateKey },
+            )
+
+            vm.onSelectTrendWindow(TrendWindow.RECENT_30)
+            runCurrent()
+            assertEquals(TrendWindow.RECENT_30, vm.uiState.value.selectedWindow)
+            assertEquals(10, vm.uiState.value.weaknessTrend.windowCompletedCount)
+            assertEquals(TrendWindow.RECENT_30, vm.uiState.value.weaknessTrend.window)
+
+            vm.onSelectTrendWindow(TrendWindow.ALL)
+            runCurrent()
+            assertEquals(TrendWindow.ALL, vm.uiState.value.selectedWindow)
+            assertEquals(10, vm.uiState.value.weaknessTrend.windowCompletedCount)
+            assertEquals(TrendWindow.ALL, vm.uiState.value.weaknessTrend.window)
+
+            vm.onSelectTrendWindow(TrendWindow.RECENT_7)
+            runCurrent()
+            repository.upsert(
+                sampleQuiz(
+                    dateKey = "2027-01-01",
+                    correctCount = 10,
+                    verdict = TranslationVerdict.PASS,
+                    completedAt = 20_000L,
+                ),
+            )
+            runCurrent()
+            val updated = vm.uiState.value.weaknessTrend
+            assertEquals(11, updated.totalCompletedCount)
+            assertEquals(7, updated.windowCompletedCount)
+            assertEquals("2027-01-01", updated.dailyPoints.last().dateKey)
+        }
+
+    @Test
+    fun legacyQuizzesFallbackToCategoryAndPillarWeaknesses() =
+        runTest {
+            val vm = HistoryViewModel(repository, fixedClock)
+            val legacyQuiz =
+                sampleQuiz(
+                    dateKey = "2027-01-01",
+                    correctCount = 6,
+                    verdict = TranslationVerdict.CLOSE,
+                    completedAt = 1_000L,
+                )
+            repository.setQuizzes(listOf(legacyQuiz))
+            runCurrent()
+
+            val state = vm.uiState.value
+            val labels = state.quizWeaknessLabels["2027-01-01"]
+            assertEquals(listOf("Vocabulary", "Translation"), labels)
+            assertFalse(state.weaknessTrend.hasInsufficientSamplesForPriority)
+            val priorityTitles = state.weaknessTrend.priorityWeaknesses.map { it.title }
+            assertTrue(priorityTitles.contains("Vocabulary"))
+            assertTrue(priorityTitles.contains("Translation"))
+            assertTrue(
+                state.weaknessTrend.priorityWeaknesses
+                    .filter { it.title == "Vocabulary" }
+                    .all { it.focusArea == null && it.subtitle == "Category overall" },
+            )
+        }
+
+    @Test
+    fun exposesPriorityWeaknessesAndMapsCompletedQuizLabelsOnly() =
+        runTest {
+            val vm = HistoryViewModel(repository, fixedClock)
+            val taggedWithWeaknesses =
+                DailyQuiz(
+                    dateKey = "2027-01-01",
+                    targetBand = TargetBand.BAND_7_5,
+                    questions =
+                        listOf(
+                            mcq(0, QuestionCategory.VOCABULARY, FocusArea.ACADEMIC_COLLOCATIONS, isCorrect = false),
+                            mcq(1, QuestionCategory.VOCABULARY, FocusArea.ACADEMIC_COLLOCATIONS, isCorrect = false),
+                            mcq(2, QuestionCategory.GRAMMAR, FocusArea.COMPLEX_CLAUSES, isCorrect = false),
+                            mcq(3, QuestionCategory.READING, FocusArea.MAIN_IDEA_AND_PURPOSE, isCorrect = true),
+                        ),
+                    translationPrompt =
+                        TranslationPrompt(
+                            chinesePrompt = "中文題目",
+                            referenceTranslations = listOf("Reference."),
+                        ),
+                    translationEvaluation =
+                        TranslationEvaluation(
+                            verdict = TranslationVerdict.NEEDS_WORK,
+                            feedbackZh = "回饋",
+                            tipsZh = listOf("提示"),
+                            referenceTranslations = listOf("Reference."),
+                            evaluatedAt = 1_000L,
+                            modelId = "gemini-3.5-flash-lite",
+                            weakFocusAreas = listOf(FocusArea.NATURAL_ACADEMIC_PHRASING),
+                        ),
+                    generationModelId = "gemini-3-flash-preview",
+                    createdAt = 500L,
+                    completedAt = 1_000L,
+                )
+            val perfectSelfCheckedQuiz =
+                DailyQuiz(
+                    dateKey = "2027-01-02",
+                    targetBand = TargetBand.BAND_7_5,
+                    questions =
+                        listOf(
+                            mcq(0, QuestionCategory.VOCABULARY, FocusArea.CONTEXT_NUANCE, isCorrect = true),
+                            mcq(1, QuestionCategory.GRAMMAR, FocusArea.COMPLEX_CLAUSES, isCorrect = true),
+                        ),
+                    translationPrompt =
+                        TranslationPrompt(
+                            chinesePrompt = "中文題目 2",
+                            referenceTranslations = listOf("Reference 2."),
+                        ),
+                    translationEvaluation = null,
+                    selfChecked = true,
+                    generationModelId = "gemini-3-flash-preview",
+                    createdAt = 1_500L,
+                    completedAt = 2_000L,
+                )
+            val incompleteQuiz =
+                sampleQuiz(
+                    dateKey = "2027-01-03",
+                    correctCount = 0,
+                    answeredCount = 0,
+                    verdict = null,
+                    completedAt = null,
+                )
+
+            repository.setQuizzes(listOf(taggedWithWeaknesses, perfectSelfCheckedQuiz, incompleteQuiz))
+            runCurrent()
+
+            val state = vm.uiState.value
+            // Incomplete quiz is omitted; completed quizzes are mapped (capped at 2 labels).
+            assertFalse(state.quizWeaknessLabels.containsKey("2027-01-03"))
+            assertEquals(
+                listOf("Academic Collocations", "Complex Clauses"),
+                state.quizWeaknessLabels["2027-01-01"],
+            )
+            assertEquals(emptyList<String>(), state.quizWeaknessLabels["2027-01-02"])
+
+            // Self-checked quiz counts as completed trend point without adding AI translation samples.
+            assertEquals(2, state.weaknessTrend.windowCompletedCount)
+            val translationTrend = state.weaknessTrend.pillarTrends.first { it.pillar == SkillPillar.TRANSLATION }
+            assertEquals(1, translationTrend.sampleCount)
+
+            val priorities = state.weaknessTrend.priorityWeaknesses
+            assertTrue(priorities.any { it.focusArea == FocusArea.ACADEMIC_COLLOCATIONS })
+            assertTrue(priorities.any { it.focusArea == FocusArea.NATURAL_ACADEMIC_PHRASING })
+            assertTrue(priorities.any { it.focusArea == FocusArea.COMPLEX_CLAUSES && it.accuracyPercent == 50 })
+        }
+
+    private fun mcq(
+        index: Int,
+        category: QuestionCategory,
+        focusArea: FocusArea?,
+        isCorrect: Boolean,
+    ): McqQuestion =
+        McqQuestion(
+            index = index,
+            category = category,
+            focusArea = focusArea,
+            stem = "Stem $index",
+            options = listOf("A", "B", "C", "D"),
+            correctOptionIndex = 0,
+            explanationZh = "解析",
+            selectedOptionIndex = if (isCorrect) 0 else 1,
+        )
 
     @Test
     fun emitsReverseChronologicalQuizzesAndAccurateStats() =

@@ -3,6 +3,7 @@ package com.dailydraft.app.ui.history
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.QuizHistoryStats
+import com.dailydraft.app.domain.model.TrendWindow
 import com.dailydraft.app.ui.today.QuizStatusBadge
 import com.dailydraft.app.ui.today.TargetBandBadge
 import com.dailydraft.app.ui.today.VerdictBadge
@@ -47,6 +49,7 @@ fun HistoryRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     HistoryScreen(
         uiState = uiState,
+        onSelectTrendWindow = viewModel::onSelectTrendWindow,
         onOpenQuizDetail = onOpenQuizDetail,
         modifier = modifier,
     )
@@ -56,6 +59,7 @@ fun HistoryRoute(
 @Composable
 fun HistoryScreen(
     uiState: HistoryUiState,
+    onSelectTrendWindow: (TrendWindow) -> Unit,
     onOpenQuizDetail: (dateKey: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -100,12 +104,23 @@ fun HistoryScreen(
                     HistoryEmptyCard()
                 }
             } else {
+                item(key = "history_weakness_trend") {
+                    WeaknessTrendCard(
+                        report = uiState.weaknessTrend,
+                        selectedWindow = uiState.selectedWindow,
+                        onSelectWindow = onSelectTrendWindow,
+                    )
+                }
+                item(key = "history_priority_weaknesses") {
+                    PriorityWeaknessesCard(report = uiState.weaknessTrend)
+                }
                 items(
                     items = uiState.quizzes,
                     key = { it.dateKey },
                 ) { quiz ->
                     HistoryQuizRowCard(
                         quiz = quiz,
+                        weaknessLabels = uiState.quizWeaknessLabels[quiz.dateKey].orEmpty(),
                         onClick = { onOpenQuizDetail(quiz.dateKey) },
                     )
                 }
@@ -216,6 +231,7 @@ private fun HistoryEmptyCard() {
 @Composable
 private fun HistoryQuizRowCard(
     quiz: DailyQuiz,
+    weaknessLabels: List<String>,
     onClick: () -> Unit,
 ) {
     Card(
@@ -268,6 +284,35 @@ private fun HistoryQuizRowCard(
                     QuizStatusBadge(
                         label = quiz.translationStatusLabel(),
                         highlighted = quiz.selfChecked,
+                    )
+                }
+            }
+            if (quiz.isCompleted) {
+                QuizWeaknessTagRow(weaknessLabels = weaknessLabels)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuizWeaknessTagRow(weaknessLabels: List<String>) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (weaknessLabels.isEmpty()) {
+            QuizStatusBadge(label = "No weaknesses", highlighted = true)
+        } else {
+            weaknessLabels.forEach { label ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
             }

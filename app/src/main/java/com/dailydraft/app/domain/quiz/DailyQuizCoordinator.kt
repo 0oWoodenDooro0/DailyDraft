@@ -188,6 +188,7 @@ class DailyQuizCoordinator(
                             referenceTranslations = value.referenceTranslations,
                             evaluatedAt = clock.millis(),
                             modelId = evalModelId,
+                            weakFocusAreas = value.weakFocusAreas,
                         )
                     val updated = withAutoCompletedAt(latest.copy(translationEvaluation = evaluation))
                     dailyQuizRepository.upsert(updated)

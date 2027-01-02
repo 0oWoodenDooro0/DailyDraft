@@ -1,6 +1,7 @@
 package com.dailydraft.app.data.remote
 
 import com.dailydraft.app.di.IoDispatcher
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
@@ -244,6 +245,11 @@ class GeminiQuizClient
             Generate one daily IELTS Academic practice quiz calibrated to ${targetBand.label} (band ${targetBand.numericValue}).
             Requirements:
             - Exactly 10 multiple-choice questions (A-D) balanced across VOCABULARY, GRAMMAR, PARAPHRASING, and READING.
+            - Tag each question with a matching `focusArea`:
+              * VOCABULARY: ACADEMIC_COLLOCATIONS, CONTEXT_NUANCE, or WORD_FORMATION
+              * GRAMMAR: COMPLEX_CLAUSES, TENSE_AND_ASPECT, or AGREEMENT_AND_MODIFIERS
+              * PARAPHRASING: SYNONYM_PRECISION, SENTENCE_TRANSFORMATION, or REGISTER_AND_TONE
+              * READING: MAIN_IDEA_AND_PURPOSE, INFERENCE_AND_ATTITUDE, or DETAIL_AND_EVIDENCE
             - For READING questions, include a concise academic passage (2-4 sentences) in `passage`. For other categories, set `passage` to null.
             - Each question must have exactly 4 distinct options, `correctOptionIndex` in 0..3, and a concise Traditional Chinese (繁體中文) explanation in `explanationZh` (keep key English words/phrases intact).
             - Include 1 `translationPrompt` in Traditional Chinese (1-2 sentences, IELTS Writing Task 2 style, roughly 25-45 Chinese characters), 2-3 Band 7+ English `referenceTranslations`, and 2-3 concise English `keyHints`.
@@ -293,6 +299,7 @@ class GeminiQuizClient
                 - `feedbackZh`: 1-2 encouraging sentences in Traditional Chinese (繁體中文).
                 - `tipsZh`: 1-2 concise, practical phrasing tips in Traditional Chinese (keeping key English words/phrases intact).
                 - `referenceTranslations`: 1-2 natural Band 7+ English versions.
+                - `weakFocusAreas`: 0-2 weaknesses from [CORE_MEANING_ACCURACY, NATURAL_ACADEMIC_PHRASING, TRANSLATION_GRAMMAR_STRUCTURE]. Use an empty array when `verdict` is `PASS` and no notable weakness remains.
                 Return strictly valid JSON matching the provided schema.
                 """.trimIndent()
 
@@ -307,6 +314,13 @@ class GeminiQuizClient
                                 buildJsonObject {
                                     put("type", "STRING")
                                     put("enum", JsonArray(QuestionCategory.entries.map { JsonPrimitive(it.name) }))
+                                },
+                            )
+                            put(
+                                "focusArea",
+                                buildJsonObject {
+                                    put("type", "STRING")
+                                    put("enum", JsonArray(FocusArea.mcqEntries.map { JsonPrimitive(it.name) }))
                                 },
                             )
                             put(
@@ -335,6 +349,7 @@ class GeminiQuizClient
                         JsonArray(
                             listOf(
                                 JsonPrimitive("category"),
+                                JsonPrimitive("focusArea"),
                                 JsonPrimitive("stem"),
                                 JsonPrimitive("options"),
                                 JsonPrimitive("correctOptionIndex"),
@@ -404,6 +419,22 @@ class GeminiQuizClient
                             put("feedbackZh", buildJsonObject { put("type", "STRING") })
                             put("tipsZh", stringArraySchema(minItems = 1))
                             put("referenceTranslations", stringArraySchema(minItems = 1))
+                            put(
+                                "weakFocusAreas",
+                                buildJsonObject {
+                                    put("type", "ARRAY")
+                                    put(
+                                        "items",
+                                        buildJsonObject {
+                                            put("type", "STRING")
+                                            put(
+                                                "enum",
+                                                JsonArray(FocusArea.translationEntries.map { JsonPrimitive(it.name) }),
+                                            )
+                                        },
+                                    )
+                                },
+                            )
                         },
                     )
                     put(
@@ -414,6 +445,7 @@ class GeminiQuizClient
                                 JsonPrimitive("feedbackZh"),
                                 JsonPrimitive("tipsZh"),
                                 JsonPrimitive("referenceTranslations"),
+                                JsonPrimitive("weakFocusAreas"),
                             ),
                         ),
                     )

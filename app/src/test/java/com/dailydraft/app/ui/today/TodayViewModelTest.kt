@@ -1,11 +1,14 @@
 package com.dailydraft.app.ui.today
 
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
+import com.dailydraft.app.domain.model.SkillPillar
 import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
@@ -439,6 +442,157 @@ class TodayViewModelTest {
             )
         }
 
+    @Test
+    fun dailyResultSummaryIsNullWhileInProgressAndComputedWithDeltasAndWeaknessesOnCompletion() =
+        runTest {
+            repository.upsert(completedQuiz(dateKey = "2026-12-31", correctCount = 8))
+            repository.upsert(completedQuiz(dateKey = "2027-01-01", correctCount = 6))
+            aiClient.includeFocusAreas = true
+
+            val vm = createViewModel()
+            runCurrent()
+            assertNull(vm.uiState.value.dailyResultSummary)
+
+            // Answer 8/10 correctly, intentionally missing indices 2 and 5.
+            (0 until 10).forEach { idx ->
+                val expectedCorrect = idx % 4
+                val choice = if (idx == 2 || idx == 5) (expectedCorrect + 1) % 4 else expectedCorrect
+                vm.onSelectOption(idx, choice)
+                runCurrent()
+            }
+            assertNull(vm.uiState.value.dailyResultSummary)
+
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Cities face serious traffic jams.")
+            aiClient.nextEvalResult =
+                QuizAiResult.Success(
+                    TranslationEvaluationResult(
+                        verdict = TranslationVerdict.NEEDS_WORK,
+                        feedbackZh = "可以更精準",
+                        tipsZh = listOf("注意用詞"),
+                        referenceTranslations = listOf("Many cities face severe traffic congestion."),
+                        weakFocusAreas = listOf(FocusArea.NATURAL_ACADEMIC_PHRASING),
+                    ),
+                )
+            vm.onSubmitTranslation()
+            runCurrent()
+
+            val summary = vm.uiState.value.dailyResultSummary!!
+            assertTrue(summary.isCompleted)
+            assertFalse(summary.isPerfectScore)
+            assertEquals(8, summary.correctMcqCount)
+            assertEquals(10, summary.totalMcqCount)
+            assertEquals(80, summary.mcqAccuracyPercent)
+            assertEquals(20, summary.deltaVsPreviousPercent)
+            assertEquals(10, summary.deltaVsRecentAveragePercent)
+            assertEquals(2, summary.firstMissedQuestionIndex)
+            assertTrue(summary.weaknesses.any { it.focusArea == FocusArea.NATURAL_ACADEMIC_PHRASING })
+            assertTrue(summary.weaknesses.any { it.focusArea == FocusArea.SYNONYM_PRECISION })
+            assertTrue(summary.weaknesses.any { it.focusArea == FocusArea.COMPLEX_CLAUSES })
+        }
+
+    @Test
+    fun dailyResultSummaryReflectsPerfectScoreWhenAllMcqsCorrectAndTranslationPasses() =
+        runTest {
+            repository.upsert(completedQuiz(dateKey = "2027-01-01", correctCount = 7))
+            aiClient.includeFocusAreas = true
+
+            val vm = createViewModel()
+            runCurrent()
+
+            (0 until 10).forEach { idx ->
+                vm.onSelectOption(idx, idx % 4)
+                runCurrent()
+            }
+            vm.onNavigateStep(10)
+            vm.onTranslationDraftChanged("Many cities face severe traffic congestion.")
+            vm.onSubmitTranslation()
+            runCurrent()
+
+            val summary = vm.uiState.value.dailyResultSummary!!
+            assertTrue(summary.isPerfectScore)
+            assertFalse(summary.hasWeaknesses)
+            assertNull(summary.firstMissedQuestionIndex)
+            assertEquals(100, summary.mcqAccuracyPercent)
+            assertEquals(30, summary.deltaVsPreviousPercent)
+        }
+
+    @Test
+    fun dailyResultSummaryFallsBackToPillarLabelsForLegacyQuizzesWithoutFocusArea() =
+        runTest {
+            repository.upsert(
+                completedQuiz(
+                    dateKey = "2027-01-02",
+                    correctCount = 9,
+                    evaluation =
+                        TranslationEvaluation(
+                            verdict = TranslationVerdict.CLOSE,
+                            feedbackZh = "接近但可更道地",
+                            tipsZh = listOf("調整語序"),
+                            referenceTranslations = listOf("Ref."),
+                            evaluatedAt = 300L,
+                            modelId = "gemini-3-flash-preview",
+                            weakFocusAreas = emptyList(),
+                        ),
+                ),
+            )
+
+            val vm = createViewModel()
+            runCurrent()
+
+            val summary = vm.uiState.value.dailyResultSummary!!
+            assertTrue(summary.isCompleted)
+            assertFalse(summary.isPerfectScore)
+            assertNull(summary.deltaVsPreviousPercent)
+            assertNull(summary.deltaVsRecentAveragePercent)
+            val translationWeakness =
+                summary.weaknesses.firstOrNull { it.pillar == SkillPillar.TRANSLATION }
+            assertNotNull(translationWeakness)
+            assertNull(translationWeakness!!.focusArea)
+            assertEquals(SkillPillar.TRANSLATION.displayLabel, translationWeakness.label)
+            assertTrue(translationWeakness.reinforcementTipZh.isNotBlank())
+            val mcqWeakness =
+                summary.weaknesses.firstOrNull { it.pillar != SkillPillar.TRANSLATION }
+            assertNotNull(mcqWeakness)
+            assertNull(mcqWeakness!!.focusArea)
+        }
+
+    private fun completedQuiz(
+        dateKey: String,
+        correctCount: Int,
+        evaluation: TranslationEvaluation? = null,
+    ): DailyQuiz =
+        DailyQuiz(
+            dateKey = dateKey,
+            targetBand = TargetBand.BAND_7_5,
+            questions =
+                (0 until 10).map { i ->
+                    val correctOption = i % 4
+                    val selected = if (i < correctCount) correctOption else (correctOption + 1) % 4
+                    McqQuestion(
+                        index = i,
+                        category = QuestionCategory.entries[i % QuestionCategory.entries.size],
+                        passage = if (i % 4 == 3) "Passage $i" else null,
+                        stem = "Stem $i",
+                        options = listOf("A", "B", "C", "D"),
+                        correctOptionIndex = correctOption,
+                        explanationZh = "解析 $i",
+                        selectedOptionIndex = selected,
+                        focusArea = null,
+                    )
+                },
+            translationPrompt =
+                TranslationPrompt(
+                    chinesePrompt = "題目",
+                    referenceTranslations = listOf("Ref."),
+                ),
+            translationEvaluation = evaluation,
+            selfChecked = evaluation == null,
+            generationModelId = "gemini-3-flash-preview",
+            createdAt = 100L,
+            completedAt = 200L,
+        )
+
     private class MutableClock(
         var millisValue: Long,
         private val zoneId: ZoneId,
@@ -510,6 +664,7 @@ class TodayViewModelTest {
     private class FakeQuizAiClient : QuizAiClient {
         val generateCalls = AtomicInteger(0)
         val evalCalls = AtomicInteger(0)
+        var includeFocusAreas = false
         var evalGate: CompletableDeferred<Unit>? = null
         var nextGenerateResult: QuizAiResult<GeneratedDailyQuiz>? = null
         var nextEvalResult: QuizAiResult<TranslationEvaluationResult>? = null
@@ -525,14 +680,21 @@ class TodayViewModelTest {
                 GeneratedDailyQuiz(
                     questions =
                         (0 until 10).map { i ->
+                            val category = QuestionCategory.entries[i % QuestionCategory.entries.size]
                             McqQuestion(
                                 index = i,
-                                category = QuestionCategory.entries[i % QuestionCategory.entries.size],
+                                category = category,
                                 passage = if (i % 4 == 3) "Short reading passage $callIndex." else null,
                                 stem = "Question $i (set $callIndex)",
                                 options = listOf("Option A", "Option B", "Option C", "Option D"),
                                 correctOptionIndex = i % 4,
                                 explanationZh = "解析 $i",
+                                focusArea =
+                                    if (includeFocusAreas) {
+                                        FocusArea.entriesForCategory(category).first()
+                                    } else {
+                                        null
+                                    },
                             )
                         },
                     translationPrompt =

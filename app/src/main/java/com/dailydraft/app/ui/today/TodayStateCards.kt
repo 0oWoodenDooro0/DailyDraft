@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DailyResultSummary
 
 @Composable
 internal fun MissingApiKeyCard(
@@ -156,8 +157,10 @@ internal fun TodayErrorCard(
 @Composable
 internal fun TodaySummaryCard(
     quiz: DailyQuiz,
+    dailyResultSummary: DailyResultSummary? = null,
     onReviewQuestions: () -> Unit,
     onReviewTranslation: () -> Unit,
+    onReviewMistakes: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -170,10 +173,11 @@ internal fun TodaySummaryCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -191,11 +195,60 @@ internal fun TodaySummaryCard(
                 TargetBandBadge(label = quiz.targetBand.label)
             }
             SummaryMetricsRow(quiz = quiz)
+            dailyResultSummary?.let { summary ->
+                DailyResultSummarySection(summary = summary)
+            }
             Text(
                 text = "Completed quizzes are locked in History. You can still review every question and explanation.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SummaryActions(
+                firstMissedQuestionIndex = dailyResultSummary?.firstMissedQuestionIndex,
+                onReviewQuestions = onReviewQuestions,
+                onReviewTranslation = onReviewTranslation,
+                onReviewMistakes = onReviewMistakes,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryActions(
+    firstMissedQuestionIndex: Int?,
+    onReviewQuestions: () -> Unit,
+    onReviewTranslation: () -> Unit,
+    onReviewMistakes: ((Int) -> Unit)?,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (firstMissedQuestionIndex != null && onReviewMistakes != null) {
+            Button(
+                onClick = { onReviewMistakes(firstMissedQuestionIndex) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "Review Mistakes")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onReviewQuestions,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "Review MCQs")
+                }
+                OutlinedButton(
+                    onClick = onReviewTranslation,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "Translation")
+                }
+            }
+        } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

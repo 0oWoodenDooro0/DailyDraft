@@ -1,5 +1,6 @@
 package com.dailydraft.app.domain.quiz
 
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.TranslationPrompt
@@ -68,6 +69,7 @@ object QuizGenerationResponseParser {
     ): McqQuestion? {
         val categoryRaw = obj.requiredNonBlankString("category") ?: return null
         val category = QuestionCategory.entries.firstOrNull { it.name == categoryRaw } ?: return null
+        val focusArea = FocusArea.fromNameForCategoryOrNull(obj["focusArea"]?.stringOrNull(), category)
 
         val passage = obj.optionalNormalizedString("passage")
         if (passage == INVALID_OPTIONAL_STRING_SENTINEL) return null
@@ -83,6 +85,7 @@ object QuizGenerationResponseParser {
         return McqQuestion(
             index = index,
             category = category,
+            focusArea = focusArea,
             passage = passage,
             stem = stem,
             options = options,

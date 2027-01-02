@@ -22,6 +22,10 @@ _Avoid_: Quiz item, prompt, flashcard
 The IELTS skill area tested by a Multiple-Choice Question: `Vocabulary` (context vocabulary and collocations), `Grammar` (academic grammar and sentence structure), `Paraphrasing` (synonym precision), or `Reading` (short-passage comprehension).
 _Avoid_: Tag, topic, section
 
+**Focus Area**:
+A fine-grained IELTS Academic sub-skill from a controlled taxonomy (three per Question Category plus three for translation) attached to a Multiple-Choice Question or Translation Evaluation to pinpoint specific weaknesses.
+_Avoid_: Sub-topic, error type, label, weakness tag
+
 **Translation Prompt**:
 A 1–2 sentence Traditional Chinese prompt in IELTS writing style for daily English writing practice, bundled with reference Band 7+ English translations.
 _Avoid_: Essay task, diary prompt, writing exercise
@@ -43,6 +47,14 @@ _Avoid_: Writing Streak, login streak, active days
 **Quiz History**:
 The chronological record of past Daily Quizzes with accuracy summaries, Practice Streak, and read-only review of questions, chosen options, explanations, and translation feedback.
 _Avoid_: Archive, journal list, insights, dashboard
+
+**Daily Result**:
+The per-day outcome of a completed Daily Quiz, summarizing MCQ score, category breakdown, identified Focus Area weaknesses, translation verdict, and change against recent practice.
+_Avoid_: Score report, daily log, diagnostic sheet
+
+**Weakness Trend**:
+The longitudinal view of completed Daily Results across selectable windows (recent 7, recent 30, or all quizzes) showing daily score progression, skill-area accuracy deltas, and prioritized areas needing reinforcement.
+_Avoid_: Analytics dashboard, report, insight chart
 
 ### Reminders & Data Ownership
 

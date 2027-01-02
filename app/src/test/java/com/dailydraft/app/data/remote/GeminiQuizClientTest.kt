@@ -92,7 +92,13 @@ class GeminiQuizClientTest {
             assertEquals("MEDIUM", genConfig["thinkingConfig"]!!.jsonObject["thinkingLevel"]!!.jsonPrimitive.content)
             val schema = genConfig["responseSchema"]!!.jsonObject
             assertEquals("OBJECT", schema["type"]!!.jsonPrimitive.content)
-            assertNotNull(schema["properties"]!!.jsonObject["questions"])
+            val questionProps =
+                schema["properties"]!!
+                    .jsonObject["questions"]!!
+                    .jsonObject["items"]!!
+                    .jsonObject["properties"]!!
+                    .jsonObject
+            assertNotNull(questionProps["focusArea"])
             assertNotNull(schema["properties"]!!.jsonObject["translationPrompt"])
 
             val userText =
@@ -138,6 +144,7 @@ class GeminiQuizClientTest {
             assertNotNull(props["feedbackZh"])
             assertNotNull(props["tipsZh"])
             assertNotNull(props["referenceTranslations"])
+            assertNotNull(props["weakFocusAreas"])
 
             val systemText =
                 body["systemInstruction"]!!

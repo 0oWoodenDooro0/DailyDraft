@@ -32,6 +32,7 @@ enum class QuestionCategory {
 data class McqQuestion(
     val index: Int,
     val category: QuestionCategory,
+    val focusArea: FocusArea? = null,
     val passage: String? = null,
     val stem: String,
     val options: List<String>,
@@ -68,6 +69,7 @@ data class TranslationEvaluation(
     val referenceTranslations: List<String>,
     val evaluatedAt: Long,
     val modelId: String,
+    val weakFocusAreas: List<FocusArea> = emptyList(),
 )
 
 @Serializable
