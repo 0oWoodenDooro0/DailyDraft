@@ -6,11 +6,7 @@ import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dailydraft.app.data.local.DailyDraftDatabase
-import com.dailydraft.app.data.local.dao.DiaryEntryDao
-import com.dailydraft.app.data.local.dao.ReviewDao
-import com.dailydraft.app.data.local.dao.VocabularyDao
-import com.dailydraft.app.data.local.dao.VocabularyUsageDao
-import com.dailydraft.app.data.local.dao.WeeklyDigestDao
+import com.dailydraft.app.data.local.dao.DailyQuizDao
 import com.dailydraft.app.domain.review.TransactionRunner
 import dagger.Module
 import dagger.Provides
@@ -46,6 +42,35 @@ object DatabaseModule {
             }
         }
 
+    val MIGRATION_2_3: Migration =
+        object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_quizzes` (
+                        `date_key` TEXT NOT NULL,
+                        `target_band` TEXT NOT NULL,
+                        `questions_json` TEXT NOT NULL,
+                        `translation_prompt_json` TEXT NOT NULL,
+                        `translation_answer` TEXT NOT NULL,
+                        `translation_evaluation_json` TEXT,
+                        `self_checked` INTEGER NOT NULL,
+                        `generation_model_id` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `completed_at` INTEGER,
+                        PRIMARY KEY(`date_key`)
+                    )
+                    """.trimIndent(),
+                )
+                // Drop retired legacy diary/review/vocab/digest tables in FK-safe order.
+                db.execSQL("DROP TABLE IF EXISTS `vocabulary_usage`")
+                db.execSQL("DROP TABLE IF EXISTS `vocabulary_items`")
+                db.execSQL("DROP TABLE IF EXISTS `reviews`")
+                db.execSQL("DROP TABLE IF EXISTS `weekly_digests`")
+                db.execSQL("DROP TABLE IF EXISTS `diary_entries`")
+            }
+        }
+
     @Provides
     @Singleton
     fun provideDatabase(
@@ -56,23 +81,11 @@ object DatabaseModule {
                 context,
                 DailyDraftDatabase::class.java,
                 DailyDraftDatabase.DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
-    fun provideDiaryEntryDao(database: DailyDraftDatabase): DiaryEntryDao = database.diaryEntryDao()
-
-    @Provides
-    fun provideReviewDao(database: DailyDraftDatabase): ReviewDao = database.reviewDao()
-
-    @Provides
-    fun provideVocabularyDao(database: DailyDraftDatabase): VocabularyDao = database.vocabularyDao()
-
-    @Provides
-    fun provideVocabularyUsageDao(database: DailyDraftDatabase): VocabularyUsageDao = database.vocabularyUsageDao()
-
-    @Provides
-    fun provideWeeklyDigestDao(database: DailyDraftDatabase): WeeklyDigestDao = database.weeklyDigestDao()
+    fun provideDailyQuizDao(database: DailyDraftDatabase): DailyQuizDao = database.dailyQuizDao()
 
     @Provides
     @Singleton

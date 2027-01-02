@@ -13,12 +13,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +36,47 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.dailydraft.app.domain.model.ReviewSettings
+import com.dailydraft.app.domain.model.QuizSettings
+import com.dailydraft.app.domain.model.TargetBand
+
+@Composable
+internal fun TargetBandCard(
+    uiState: SettingsUiState,
+    onTargetBandSelected: (TargetBand) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsCardHeader(icon = Icons.Outlined.School, title = "Target IELTS Band")
+            Text(
+                text = "Sets the difficulty of newly generated daily quizzes. Existing quizzes stay unchanged.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TargetBand.entries.forEach { band ->
+                    FilterChip(
+                        selected = uiState.targetBand == band,
+                        onClick = { onTargetBandSelected(band) },
+                        label = { Text(text = band.label) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            uiState.targetBandFeedback?.let { feedback ->
+                SettingsFeedbackBanner(feedback = feedback)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ApiKeyCard(
@@ -154,8 +196,8 @@ private fun ApiKeyStatusChip(hasSavedApiKey: Boolean) {
 @Composable
 internal fun ModelSettingsCard(
     uiState: SettingsUiState,
-    onStandardModelIdChanged: (String) -> Unit,
-    onDeeperModelIdChanged: (String) -> Unit,
+    onGeneratorModelIdChanged: (String) -> Unit,
+    onEvaluatorModelIdChanged: (String) -> Unit,
     onSaveModels: () -> Unit,
     onResetModelsToDefaults: () -> Unit,
 ) {
@@ -168,30 +210,30 @@ internal fun ModelSettingsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Review Models",
+                text = "Quiz Models",
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                text = "Override Gemini 3 model IDs if Google updates or rate-limits a preview model.",
+                text = "Override Gemini model IDs if Google updates or rate-limits a preview model.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             OutlinedTextField(
-                value = uiState.standardModelId,
-                onValueChange = onStandardModelIdChanged,
+                value = uiState.quizGeneratorModelId,
+                onValueChange = onGeneratorModelIdChanged,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(text = "Standard model (LOW thinking)") },
-                supportingText = { Text(text = "Default: ${ReviewSettings.DEFAULT_STANDARD_MODEL_ID}") },
+                label = { Text(text = "Quiz Generator Model") },
+                supportingText = { Text(text = "Default: ${QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID}") },
                 singleLine = true,
             )
 
             OutlinedTextField(
-                value = uiState.deeperModelId,
-                onValueChange = onDeeperModelIdChanged,
+                value = uiState.translationEvaluatorModelId,
+                onValueChange = onEvaluatorModelIdChanged,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(text = "Deeper model (HIGH thinking)") },
-                supportingText = { Text(text = "Default: ${ReviewSettings.DEFAULT_DEEPER_MODEL_ID}") },
+                label = { Text(text = "Translation Evaluator Model") },
+                supportingText = { Text(text = "Default: ${QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID}") },
                 singleLine = true,
             )
 
@@ -233,7 +275,9 @@ internal fun ConnectionTestCard(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                text = "Send a minimal JSON probe to verify your API key and configured Standard and Deeper models.",
+                text =
+                    "Send a minimal JSON probe to verify your API key and configured " +
+                        "Quiz Generator and Translation Evaluator models.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

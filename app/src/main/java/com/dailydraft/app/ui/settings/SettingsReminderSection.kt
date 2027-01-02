@@ -107,11 +107,11 @@ private fun ReminderToggleRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = "Daily writing reminder",
+                text = "Daily IELTS quiz reminder",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "Only reminds you if you haven't written today",
+                text = "Only reminds you if today's quiz isn't completed yet",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0005
 ---
 # Immutable Review Snapshots per Diary Entry
 

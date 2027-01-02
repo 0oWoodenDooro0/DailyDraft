@@ -1,0 +1,396 @@
+package com.dailydraft.app.data.remote
+
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+
+class GeminiQuizClientTest {
+    private lateinit var server: MockWebServer
+    private lateinit var client: GeminiQuizClient
+    private val testDispatcher = StandardTestDispatcher()
+    private val testKey = "AIzaSyQuizMockSecretKey987"
+    private val generatorModel = "gemini-3-flash-preview"
+    private val evaluatorModel = "gemini-3.5-flash-lite"
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        val okHttp =
+            OkHttpClient
+                .Builder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(1, TimeUnit.SECONDS)
+                .writeTimeout(2, TimeUnit.SECONDS)
+                .build()
+        client =
+            GeminiQuizClient(
+                transport =
+                    GeminiRestTransport(
+                        okHttpClient = okHttp,
+                        baseUrl = server.url("/").toString().trimEnd('/'),
+                    ),
+                ioDispatcher = testDispatcher,
+            )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun generateDailyQuizSendsHeaderMediumThinkingStrictSchemaAndParsesResult() =
+        runTest(testDispatcher) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(validQuizEnvelope()))
+
+            val result = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+
+            assertTrue(result is QuizAiResult.Success)
+            val generated = (result as QuizAiResult.Success).value
+            assertEquals(10, generated.questions.size)
+            assertEquals(2, generated.translationPrompt.referenceTranslations.size)
+
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/v1beta/models/$generatorModel:generateContent", request.requestUrl?.encodedPath)
+            assertNull(request.requestUrl?.queryParameter("key"))
+            assertEquals(testKey, request.getHeader("x-goog-api-key"))
+
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            val genConfig = body["generationConfig"]!!.jsonObject
+            assertEquals("application/json", genConfig["responseMimeType"]!!.jsonPrimitive.content)
+            assertEquals("MEDIUM", genConfig["thinkingConfig"]!!.jsonObject["thinkingLevel"]!!.jsonPrimitive.content)
+            val schema = genConfig["responseSchema"]!!.jsonObject
+            assertEquals("OBJECT", schema["type"]!!.jsonPrimitive.content)
+            assertNotNull(schema["properties"]!!.jsonObject["questions"])
+            assertNotNull(schema["properties"]!!.jsonObject["translationPrompt"])
+
+            val userText =
+                body["contents"]!!
+                    .jsonArray[0]
+                    .jsonObject["parts"]!!
+                    .jsonArray[0]
+                    .jsonObject["text"]!!
+                    .jsonPrimitive.content
+            assertTrue(userText.contains("Band 7.5"))
+        }
+
+    @Test
+    fun evaluateTranslationSendsLowThinkingStrictSchemaAndParsesResult() =
+        runTest(testDispatcher) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(validEvaluationEnvelope()))
+
+            val result =
+                client.evaluateTranslation(
+                    chinesePrompt = "政府應該投資更多大眾運輸。",
+                    userTranslation = "The government should invest more in public transport.",
+                    referenceTranslations = listOf("Governments ought to invest more heavily in public transit."),
+                    targetBand = TargetBand.BAND_8_0,
+                    modelId = evaluatorModel,
+                    apiKey = testKey,
+                )
+
+            assertTrue(result is QuizAiResult.Success)
+            val eval = (result as QuizAiResult.Success).value
+            assertEquals(TranslationVerdict.PASS, eval.verdict)
+            assertEquals("意思表達準確！", eval.feedbackZh)
+
+            val request = server.takeRequest()
+            assertEquals("/v1beta/models/$evaluatorModel:generateContent", request.requestUrl?.encodedPath)
+            assertEquals(testKey, request.getHeader("x-goog-api-key"))
+
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            val genConfig = body["generationConfig"]!!.jsonObject
+            assertEquals("application/json", genConfig["responseMimeType"]!!.jsonPrimitive.content)
+            assertEquals("LOW", genConfig["thinkingConfig"]!!.jsonObject["thinkingLevel"]!!.jsonPrimitive.content)
+            val props = genConfig["responseSchema"]!!.jsonObject["properties"]!!.jsonObject
+            assertNotNull(props["verdict"])
+            assertNotNull(props["feedbackZh"])
+            assertNotNull(props["tipsZh"])
+            assertNotNull(props["referenceTranslations"])
+
+            val systemText =
+                body["systemInstruction"]!!
+                    .jsonObject["parts"]!!
+                    .jsonArray[0]
+                    .jsonObject["text"]!!
+                    .jsonPrimitive.content
+            assertTrue(systemText.contains("PASS"))
+            assertTrue(systemText.contains("CLOSE"))
+            assertTrue(systemText.contains("NEEDS_WORK"))
+        }
+
+    @Test
+    fun testConnectionSendsLowThinkingAndHandlesSuccessAndFailure() =
+        runTest(testDispatcher) {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(wrapInEnvelope("""{"status":"ok"}""")),
+            )
+
+            val success = client.testConnection(evaluatorModel, testKey)
+            assertTrue(success is QuizAiResult.Success)
+
+            val request = server.takeRequest()
+            assertEquals("/v1beta/models/$evaluatorModel:generateContent", request.requestUrl?.encodedPath)
+            assertEquals(testKey, request.getHeader("x-goog-api-key"))
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals(
+                "LOW",
+                body["generationConfig"]!!
+                    .jsonObject["thinkingConfig"]!!
+                    .jsonObject["thinkingLevel"]!!
+                    .jsonPrimitive.content,
+            )
+
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"candidates":[]}"""))
+            val malformed = client.testConnection(evaluatorModel, testKey)
+            assertTrue(malformed is QuizAiResult.Failure)
+            assertTrue((malformed as QuizAiResult.Failure).error is QuizAiError.InvalidResponse)
+        }
+
+    @Test
+    fun validatesMissingApiKeyAndInvalidModelBeforeNetworkCall() =
+        runTest(testDispatcher) {
+            val missing = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, "   ")
+            assertEquals(QuizAiResult.Failure(QuizAiError.MissingApiKey), missing)
+
+            val badModel = client.testConnection("bad/model?x=1", testKey)
+            assertTrue(badModel is QuizAiResult.Failure)
+            assertTrue((badModel as QuizAiResult.Failure).error is QuizAiError.InvalidModel)
+
+            assertEquals(0, server.requestCount)
+        }
+
+    @Test
+    fun mapsHttpErrorsAndRedactsApiKeyFromAllMessages() =
+        runTest(testDispatcher) {
+            val cases =
+                listOf(
+                    401 to QuizAiError.InvalidApiKey::class,
+                    403 to QuizAiError.InvalidApiKey::class,
+                    404 to QuizAiError.InvalidModel::class,
+                    429 to QuizAiError.QuotaExceeded::class,
+                    503 to QuizAiError.ServiceUnavailable::class,
+                    500 to QuizAiError.UnknownError::class,
+                )
+
+            cases.forEach { (status, expectedClass) ->
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(status)
+                        .setBody("""{"error":{"message":"Rejected key $testKey on server"}}"""),
+                )
+                val result = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+                assertTrue("Expected failure for HTTP $status", result is QuizAiResult.Failure)
+                val error = (result as QuizAiResult.Failure).error
+                assertEquals("Wrong error type for HTTP $status", expectedClass, error::class)
+                assertFalse(
+                    "API key leaked for HTTP $status: ${error.userMessage}",
+                    error.userMessage.contains(testKey),
+                )
+            }
+        }
+
+    @Test
+    fun redactsApiKeyFromMalformedResponseErrorDetail() =
+        runTest(testDispatcher) {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"promptFeedback":{"blockReason":"KEY_ECHO_$testKey"}}"""),
+            )
+
+            val result =
+                client.evaluateTranslation(
+                    "中",
+                    "en",
+                    listOf("ref"),
+                    TargetBand.BAND_7_5,
+                    evaluatorModel,
+                    testKey,
+                )
+
+            assertTrue(result is QuizAiResult.Failure)
+            val error = (result as QuizAiResult.Failure).error
+            assertTrue(error is QuizAiError.InvalidResponse)
+            assertFalse(error.userMessage.contains(testKey))
+        }
+
+    @Test
+    fun mapsTimeoutToNetworkTimeout() =
+        runTest(testDispatcher) {
+            server.enqueue(
+                MockResponse()
+                    .setBody(validQuizEnvelope())
+                    .setSocketPolicy(SocketPolicy.NO_RESPONSE),
+            )
+
+            val result = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+
+            assertEquals(QuizAiResult.Failure(QuizAiError.NetworkTimeout), result)
+        }
+
+    @Test
+    fun mapsTransportConnectivityFailuresToOffline() =
+        runTest(testDispatcher) {
+            val exceptions =
+                listOf(
+                    UnknownHostException("Unable to resolve host"),
+                    ConnectException("Failed to connect"),
+                )
+
+            exceptions.forEach { failure ->
+                val offlineOkHttp =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { throw failure }
+                        .build()
+                val offlineClient =
+                    GeminiQuizClient(
+                        transport =
+                            GeminiRestTransport(
+                                okHttpClient = offlineOkHttp,
+                                baseUrl = server.url("/").toString().trimEnd('/'),
+                            ),
+                        ioDispatcher = testDispatcher,
+                    )
+
+                val result = offlineClient.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+
+                assertEquals(
+                    "Expected Offline for ${failure::class.simpleName}",
+                    QuizAiResult.Failure(QuizAiError.Offline),
+                    result,
+                )
+            }
+        }
+
+    @Test
+    fun rejectsMalformedQuizPayloadFromHttp200() =
+        runTest(testDispatcher) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody(wrapInEnvelope("""{"questions":[]}""")))
+
+            val result = client.generateDailyQuiz(TargetBand.BAND_7_5, generatorModel, testKey)
+
+            assertTrue(result is QuizAiResult.Failure)
+            assertTrue((result as QuizAiResult.Failure).error is QuizAiError.InvalidResponse)
+        }
+
+    private fun validQuizEnvelope(): String {
+        val questions =
+            (0 until 10).map { i ->
+                buildJsonObject {
+                    put("category", if (i >= 8) "READING" else "VOCABULARY")
+                    if (i >= 8) put("passage", "Short passage $i.") else put("passage", JsonNull)
+                    put("stem", "Question stem $i?")
+                    put(
+                        "options",
+                        buildJsonArray {
+                            add(JsonPrimitive("A"))
+                            add(JsonPrimitive("B"))
+                            add(JsonPrimitive("C"))
+                            add(JsonPrimitive("D"))
+                        },
+                    )
+                    put("correctOptionIndex", i % 4)
+                    put("explanationZh", "簡短解析 $i")
+                }
+            }
+        val payload =
+            buildJsonObject {
+                put("questions", JsonArray(questions))
+                put(
+                    "translationPrompt",
+                    buildJsonObject {
+                        put("chinesePrompt", "政府應該投資大眾運輸以減少空氣污染。")
+                        put(
+                            "referenceTranslations",
+                            buildJsonArray {
+                                add(
+                                    JsonPrimitive(
+                                        "Governments should invest in public transport to reduce air pollution.",
+                                    ),
+                                )
+                                add(JsonPrimitive("To curb air pollution, authorities ought to fund public transit."))
+                            },
+                        )
+                        put(
+                            "keyHints",
+                            buildJsonArray {
+                                add(JsonPrimitive("public transport"))
+                                add(JsonPrimitive("air pollution"))
+                            },
+                        )
+                    },
+                )
+            }
+        return wrapInEnvelope(payload.toString())
+    }
+
+    private fun validEvaluationEnvelope(): String =
+        wrapInEnvelope(
+            buildJsonObject {
+                put("verdict", "PASS")
+                put("feedbackZh", "意思表達準確！")
+                put("tipsZh", buildJsonArray { add(JsonPrimitive("可用 \"public transit\" 換字。")) })
+                put(
+                    "referenceTranslations",
+                    buildJsonArray { add(JsonPrimitive("Governments should invest more in public transit.")) },
+                )
+            }.toString(),
+        )
+
+    private fun wrapInEnvelope(text: String): String =
+        JsonObject(
+            mapOf(
+                "candidates" to
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put(
+                                    "content",
+                                    buildJsonObject {
+                                        put(
+                                            "parts",
+                                            JsonArray(listOf(buildJsonObject { put("text", JsonPrimitive(text)) })),
+                                        )
+                                    },
+                                )
+                            },
+                        ),
+                    ),
+            ),
+        ).toString()
+}

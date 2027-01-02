@@ -1,8 +1,9 @@
 package com.dailydraft.app.di
 
 import android.content.Context
+import com.dailydraft.app.data.logging.AndroidDegradedEventLogger
 import com.dailydraft.app.data.repository.EncryptedApiKeyStore
-import com.dailydraft.app.data.repository.SharedPrefsModelSettingsRepository
+import com.dailydraft.app.data.repository.SharedPrefsQuizSettingsRepository
 import com.dailydraft.app.data.repository.SharedPrefsReminderSettingsRepository
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.AndroidKeystoreAesGcmCipher
@@ -11,7 +12,7 @@ import com.dailydraft.app.data.work.DailyReminderNotifier
 import com.dailydraft.app.data.work.WorkManagerDailyReminderScheduler
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import dagger.Module
@@ -25,6 +26,10 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object SettingsModule {
+    @Provides
+    @Singleton
+    fun provideDegradedEventLogger(): DegradedEventLogger = AndroidDegradedEventLogger()
+
     @Provides
     @Singleton
     fun provideAesGcmCipher(): AesGcmCipher = AndroidKeystoreAesGcmCipher()
@@ -42,11 +47,12 @@ object SettingsModule {
 
     @Provides
     @Singleton
-    fun provideModelSettingsRepository(
+    fun provideQuizSettingsRepository(
         @ApplicationContext context: Context,
-    ): ModelSettingsRepository {
-        val prefs = context.getSharedPreferences(SharedPrefsModelSettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
-        return SharedPrefsModelSettingsRepository(prefs)
+        degradedEventLogger: DegradedEventLogger,
+    ): QuizSettingsRepository {
+        val prefs = context.getSharedPreferences(SharedPrefsQuizSettingsRepository.PREFS_NAME, Context.MODE_PRIVATE)
+        return SharedPrefsQuizSettingsRepository(prefs, degradedEventLogger)
     }
 
     @Provides

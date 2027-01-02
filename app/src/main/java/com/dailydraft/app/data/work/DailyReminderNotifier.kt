@@ -101,12 +101,12 @@ class AndroidDailyReminderNotifier
             const val CHANNEL_ID: String = "daily_writing_reminder"
             const val NOTIFICATION_ID: Int = 1001
             private const val PENDING_INTENT_REQUEST_CODE: Int = 1001
-            private const val CHANNEL_NAME: String = "Daily writing reminders"
+            private const val CHANNEL_NAME: String = "Daily IELTS quiz reminders"
             private const val CHANNEL_DESCRIPTION: String =
-                "Reminds you to write a diary entry if you haven't written yet today."
-            private const val NOTIFICATION_TITLE: String = "Time for today's DailyDraft"
+                "Reminds you to complete today's IELTS quiz if you haven't finished yet."
+            private const val NOTIFICATION_TITLE: String = "Time for today's IELTS quiz"
             private const val NOTIFICATION_BODY: String =
-                "Take a few minutes to write today's diary entry."
+                "Complete your 10 questions and translation practice to keep your streak going."
             private const val LOG_TAG: String = "DailyReminder"
         }
     }

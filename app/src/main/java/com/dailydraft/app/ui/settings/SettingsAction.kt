@@ -13,11 +13,11 @@ sealed interface ApiKeyAction {
 }
 
 sealed interface ModelAction {
-    data class StandardIdChanged(
+    data class GeneratorIdChanged(
         val value: String,
     ) : ModelAction
 
-    data class DeeperIdChanged(
+    data class EvaluatorIdChanged(
         val value: String,
     ) : ModelAction
 
@@ -45,10 +45,6 @@ sealed interface ReminderAction {
 
 sealed interface BackupAction {
     data class ExportJson(
-        val uriString: String,
-    ) : BackupAction
-
-    data class ExportPlainText(
         val uriString: String,
     ) : BackupAction
 

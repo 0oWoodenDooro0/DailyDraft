@@ -1,15 +1,16 @@
 package com.dailydraft.app.domain.backup
 
-import com.dailydraft.app.domain.digest.MistakePattern
-import com.dailydraft.app.domain.model.GrammarCorrection
-import com.dailydraft.app.domain.model.MasteryStage
+import com.dailydraft.app.domain.model.McqQuestion
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.domain.model.ReviewSettings
-import com.dailydraft.app.domain.model.ReviewStatus
-import com.dailydraft.app.domain.model.VocabularyUpgrade
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.TranslationEvaluation
+import com.dailydraft.app.domain.model.TranslationPrompt
+import com.dailydraft.app.domain.quiz.QuizGenerationResponseParser
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 object LocalBackupValidator {
     private val json =
@@ -21,9 +22,8 @@ object LocalBackupValidator {
             allowSpecialFloatingPointValues = false
         }
 
-    private val validReviewStatuses = ReviewStatus.entries.map { it.name }.toSet()
-    private val validReviewDepths = ReviewDepth.entries.map { it.name }.toSet()
-    private val validMasteryStages = MasteryStage.entries.map { it.name }.toSet()
+    private val validTargetBands = TargetBand.entries.map { it.name }.toSet()
+    private val dateKeyRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
     fun encode(document: LocalBackupDocument): String = json.encodeToString(document)
 
@@ -48,262 +48,151 @@ object LocalBackupValidator {
     }
 
     fun validate(document: LocalBackupDocument): BackupValidationResult {
-        val scope = ValidationScope()
         val validationError =
             if (document.schemaVersion != LocalBackupDocument.CURRENT_SCHEMA_VERSION) {
                 "Unsupported backup schema version: ${document.schemaVersion}. Expected ${LocalBackupDocument.CURRENT_SCHEMA_VERSION}."
             } else {
-                validateSettings(document.settings)
-                    ?: validateDiaryEntries(document.diaryEntries, scope)
-                    ?: validateReviews(document.reviews, scope)
-                    ?: validateVocabulary(document.vocabularyItems, document.vocabularyUsages, scope)
-                    ?: validateWeeklyDigests(document.weeklyDigests)
+                validateQuizSettings(document.quizSettings)
+                    ?: validateReminderSettings(document.reminderSettings)
+                    ?: validateDailyQuizzes(document.dailyQuizzes)
             }
         if (validationError != null) {
             return BackupValidationResult.Invalid(validationError)
         }
         return BackupValidationResult.Valid(
             BackupSummary(
-                entryCount = document.diaryEntries.size,
-                reviewCount = document.reviews.size,
-                vocabularyCount = document.vocabularyItems.size,
-                weeklyDigestCount = document.weeklyDigests.size,
+                dailyQuizCount = document.dailyQuizzes.size,
+                completedQuizCount = document.dailyQuizzes.count { it.completedAt != null },
                 exportedAtMillis = document.exportedAtMillis,
             ),
         )
     }
 
-    internal fun isValidBandScore(value: Double): Boolean =
-        value.isFinite() && value in 1.0..9.0 && ((value * 2.0) % 1.0 == 0.0)
+    private fun validateQuizSettings(settings: BackupQuizSettings): String? {
+        if (settings.targetBand !in validTargetBands) {
+            return "Invalid targetBand in backup quiz settings: '${settings.targetBand}'."
+        }
+        if (!QuizSettings.isValidModelId(settings.quizGeneratorModelId)) {
+            return "Invalid quizGeneratorModelId in backup quiz settings."
+        }
+        if (!QuizSettings.isValidModelId(settings.translationEvaluatorModelId)) {
+            return "Invalid translationEvaluatorModelId in backup quiz settings."
+        }
+        return null
+    }
 
-    private fun validateSettings(settings: BackupSettings): String? {
-        if (!ReviewSettings.isValidModelId(settings.standardModelId)) {
-            return "Invalid standardModelId in backup settings."
-        }
-        if (!ReviewSettings.isValidModelId(settings.deeperModelId)) {
-            return "Invalid deeperModelId in backup settings."
-        }
-        if (!ReminderSettings.isValidTime(settings.reminderHour, settings.reminderMinute)) {
+    private fun validateReminderSettings(settings: BackupReminderSettings): String? {
+        if (!ReminderSettings.isValidTime(settings.hour, settings.minute)) {
             return "Invalid reminder time in backup settings."
         }
         return null
     }
 
-    private fun validateDiaryEntries(
-        entries: List<BackupDiaryEntry>,
-        scope: ValidationScope,
-    ): String? =
-        entries.firstNotNullOfOrNull { entry ->
+    private fun validateDailyQuizzes(quizzes: List<BackupDailyQuiz>): String? {
+        val seenDateKeys = HashSet<String>(quizzes.size)
+        return quizzes.firstNotNullOfOrNull { quiz ->
             when {
-                entry.id <= 0L -> {
-                    "Diary entry has non-positive ID: ${entry.id}."
-                }
-
-                !scope.entryIds.add(entry.id) -> {
-                    "Duplicate diary entry ID: ${entry.id}."
-                }
-
-                entry.wordCount < 0 -> {
-                    "Diary entry ${entry.id} has negative word count."
-                }
-
-                entry.reviewStatus !in validReviewStatuses -> {
-                    "Diary entry ${entry.id} has invalid reviewStatus: '${entry.reviewStatus}'."
-                }
-
-                entry.pendingReviewDepth != null && entry.pendingReviewDepth !in validReviewDepths -> {
-                    "Diary entry ${entry.id} has invalid pendingReviewDepth: '${entry.pendingReviewDepth}'."
-                }
-
-                else -> {
-                    null
-                }
-            }
-        }
-
-    private fun validateReviews(
-        reviews: List<BackupReview>,
-        scope: ValidationScope,
-    ): String? =
-        reviews.firstNotNullOfOrNull { review ->
-            when {
-                review.id <= 0L -> {
-                    "Review has non-positive ID: ${review.id}."
-                }
-
-                scope.reviewEntryById.containsKey(review.id) -> {
-                    "Duplicate review ID: ${review.id}."
-                }
-
-                review.entryId !in scope.entryIds -> {
-                    "Review ${review.id} references missing diary entry ID: ${review.entryId}."
-                }
-
-                review.depth !in validReviewDepths -> {
-                    "Review ${review.id} has invalid depth: '${review.depth}'."
-                }
-
-                !ReviewSettings.isValidModelId(review.modelId) -> {
-                    "Review ${review.id} has invalid modelId."
-                }
-
-                !isValidBandScore(review.grammarBand) -> {
-                    "Review ${review.id} has invalid grammarBand: ${review.grammarBand}."
-                }
-
-                !isValidBandScore(review.lexicalBand) -> {
-                    "Review ${review.id} has invalid lexicalBand: ${review.lexicalBand}."
-                }
-
-                !isValidListJson<GrammarCorrection>(review.correctionsJson) -> {
-                    "Review ${review.id} has malformed correctionsJson."
-                }
-
-                !isValidListJson<VocabularyUpgrade>(review.vocabularyUpgradesJson) -> {
-                    "Review ${review.id} has malformed vocabularyUpgradesJson."
-                }
-
-                else -> {
-                    scope.reviewEntryById[review.id] = review.entryId
-                    null
-                }
-            }
-        }
-
-    private fun validateVocabulary(
-        items: List<BackupVocabularyItem>,
-        usages: List<BackupVocabularyUsage>,
-        scope: ValidationScope,
-    ): String? {
-        val itemError =
-            items.firstNotNullOfOrNull { item ->
-                if (item.id <= 0L) {
-                    "Vocabulary item has non-positive ID: ${item.id}."
-                } else if (!scope.vocabIds.add(item.id)) {
-                    "Duplicate vocabulary item ID: ${item.id}."
-                } else if (!scope.normalizedExpressions.add(item.normalizedExpression)) {
-                    "Duplicate vocabulary normalizedExpression: '${item.normalizedExpression}'."
-                } else if (item.stage !in validMasteryStages) {
-                    "Vocabulary item ${item.id} has invalid stage: '${item.stage}'."
-                } else if (item.practiceCount < 0) {
-                    "Vocabulary item ${item.id} has negative practiceCount."
-                } else if (item.sourceEntryId != null && item.sourceEntryId !in scope.entryIds) {
-                    "Vocabulary item ${item.id} references missing sourceEntryId: ${item.sourceEntryId}."
-                } else {
-                    vocabularySourceError(item, scope)
-                }
-            }
-        if (itemError != null) {
-            return itemError
-        }
-        val usageKeys = HashSet<Pair<Long, Long>>(usages.size)
-        return usages.firstNotNullOfOrNull { usage ->
-            when {
-                usage.vocabItemId !in scope.vocabIds -> {
-                    "Vocabulary usage references missing vocabItemId: ${usage.vocabItemId}."
-                }
-
-                usage.entryId !in scope.entryIds -> {
-                    "Vocabulary usage references missing entryId: ${usage.entryId}."
-                }
-
-                !usageKeys.add(usage.vocabItemId to usage.entryId) -> {
-                    "Duplicate vocabulary usage for (${usage.vocabItemId}, ${usage.entryId})."
-                }
-
-                else -> {
-                    null
-                }
+                !isValidDateKey(quiz.dateKey) -> "Daily quiz has invalid dateKey: '${quiz.dateKey}'."
+                !seenDateKeys.add(quiz.dateKey) -> "Duplicate daily quiz dateKey: '${quiz.dateKey}'."
+                else -> validateSingleQuiz(quiz)
             }
         }
     }
 
-    private fun vocabularySourceError(
-        item: BackupVocabularyItem,
-        scope: ValidationScope,
-    ): String? {
-        val sourceReviewId = item.sourceReviewId ?: return null
-        val reviewEntryId =
-            scope.reviewEntryById[sourceReviewId]
-                ?: return "Vocabulary item ${item.id} references missing sourceReviewId: $sourceReviewId."
-        if (item.sourceEntryId != null && reviewEntryId != item.sourceEntryId) {
-            return "Vocabulary item ${item.id} sourceReviewId $sourceReviewId belongs to entry $reviewEntryId, " +
-                "not ${item.sourceEntryId}."
-        }
-        return null
-    }
+    private fun validateSingleQuiz(quiz: BackupDailyQuiz): String? =
+        when {
+            quiz.targetBand !in validTargetBands -> {
+                "Daily quiz ${quiz.dateKey} has invalid targetBand: '${quiz.targetBand}'."
+            }
 
-    private fun validateWeeklyDigests(digests: List<BackupWeeklyDigest>): String? {
-        val digestIds = HashSet<Long>(digests.size)
-        return digests.firstNotNullOfOrNull { digest ->
-            when {
-                digest.id <= 0L -> {
-                    "Weekly digest has non-positive ID: ${digest.id}."
-                }
+            !QuizSettings.isValidModelId(quiz.generationModelId) -> {
+                "Daily quiz ${quiz.dateKey} has invalid generationModelId."
+            }
 
-                !digestIds.add(digest.id) -> {
-                    "Duplicate weekly digest ID: ${digest.id}."
-                }
+            !isValidQuestionsJson(quiz.questionsJson) -> {
+                "Daily quiz ${quiz.dateKey} has invalid questionsJson."
+            }
 
-                digest.sourceEntryCount < 0 -> {
-                    "Weekly digest ${digest.id} has negative sourceEntryCount."
-                }
+            !isValidTranslationPromptJson(quiz.translationPromptJson) -> {
+                "Daily quiz ${quiz.dateKey} has invalid translationPromptJson."
+            }
 
-                digest.sourceCorrectionCount < 0 -> {
-                    "Weekly digest ${digest.id} has negative sourceCorrectionCount."
-                }
+            quiz.translationEvaluationJson != null &&
+                !isValidTranslationEvaluationJson(quiz.translationEvaluationJson) -> {
+                "Daily quiz ${quiz.dateKey} has invalid translationEvaluationJson."
+            }
 
-                digest.windowEndMillis < digest.windowStartMillis -> {
-                    "Weekly digest ${digest.id} has windowEndMillis before windowStartMillis."
-                }
-
-                !isValidPatternsJson(digest.patternsJson) -> {
-                    "Weekly digest ${digest.id} has malformed patternsJson."
-                }
-
-                else -> {
-                    null
-                }
+            else -> {
+                null
             }
         }
-    }
 
-    private inline fun <reified T> isValidListJson(raw: String): Boolean =
-        try {
-            json.decodeFromString<List<T>>(raw)
-            true
-        } catch (_: SerializationException) {
-            false
-        } catch (_: IllegalArgumentException) {
+    private fun isValidDateKey(dateKey: String): Boolean {
+        if (!dateKeyRegex.matches(dateKey)) return false
+        return try {
+            LocalDate.parse(dateKey).toString() == dateKey
+        } catch (_: DateTimeParseException) {
             false
         }
+    }
 
-    private fun isValidPatternsJson(raw: String): Boolean {
-        val patterns =
+    private fun isValidQuestionsJson(raw: String): Boolean {
+        val questions =
             try {
-                json.decodeFromString<List<MistakePattern>>(raw)
+                json.decodeFromString<List<McqQuestion>>(raw)
             } catch (_: SerializationException) {
                 return false
             } catch (_: IllegalArgumentException) {
                 return false
             }
-        return patterns.all { pattern ->
-            pattern.title.isNotBlank() &&
-                pattern.category.isNotBlank() &&
-                pattern.summary.isNotBlank() &&
-                pattern.occurrenceCount >= 1 &&
-                pattern.practiceSentences.all { sentence ->
-                    sentence.prompt.isNotBlank() &&
-                        sentence.suggestedCorrection.isNotBlank() &&
-                        sentence.focusNote.isNotBlank()
-                }
+        if (questions.size != QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT) return false
+        val validIndexRange = 0 until QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT
+        val seenIndices = HashSet<Int>(questions.size)
+        val validOptionRange = 0 until QuizGenerationResponseParser.EXPECTED_OPTION_COUNT
+        return questions.all { question ->
+            val hasValidIndex = question.index in validIndexRange && seenIndices.add(question.index)
+            val hasValidOptions =
+                question.options.size == QuizGenerationResponseParser.EXPECTED_OPTION_COUNT &&
+                    question.options.all { it.isNotBlank() }
+            val hasValidSelected =
+                question.selectedOptionIndex == null || question.selectedOptionIndex in validOptionRange
+            val hasValidText = question.stem.isNotBlank() && question.explanationZh.isNotBlank()
+            hasValidIndex &&
+                hasValidOptions &&
+                hasValidSelected &&
+                hasValidText &&
+                question.correctOptionIndex in validOptionRange
         }
     }
 
-    private class ValidationScope {
-        val entryIds = HashSet<Long>()
-        val reviewEntryById = HashMap<Long, Long>()
-        val vocabIds = HashSet<Long>()
-        val normalizedExpressions = HashSet<String>()
+    private fun isValidTranslationPromptJson(raw: String): Boolean {
+        val prompt =
+            try {
+                json.decodeFromString<TranslationPrompt>(raw)
+            } catch (_: SerializationException) {
+                return false
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
+        return prompt.chinesePrompt.isNotBlank() &&
+            prompt.referenceTranslations.isNotEmpty() &&
+            prompt.referenceTranslations.all { it.isNotBlank() }
+    }
+
+    private fun isValidTranslationEvaluationJson(raw: String): Boolean {
+        val evaluation =
+            try {
+                json.decodeFromString<TranslationEvaluation>(raw)
+            } catch (_: SerializationException) {
+                return false
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
+        val validRefs =
+            evaluation.referenceTranslations.isNotEmpty() &&
+                evaluation.referenceTranslations.all { it.isNotBlank() }
+        return evaluation.feedbackZh.isNotBlank() &&
+            validRefs &&
+            QuizSettings.isValidModelId(evaluation.modelId)
     }
 }

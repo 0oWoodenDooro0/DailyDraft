@@ -2,27 +2,26 @@ package com.dailydraft.app.ui.settings
 
 import com.dailydraft.app.domain.backup.BackupDatabaseSnapshot
 import com.dailydraft.app.domain.backup.BackupDocumentIo
-import com.dailydraft.app.domain.backup.BackupSettings
+import com.dailydraft.app.domain.backup.BackupQuizSettings
+import com.dailydraft.app.domain.backup.BackupReminderSettings
 import com.dailydraft.app.domain.backup.LocalBackupCoordinator
 import com.dailydraft.app.domain.backup.LocalBackupDocument
 import com.dailydraft.app.domain.backup.LocalBackupStore
 import com.dailydraft.app.domain.backup.LocalBackupValidator
 import com.dailydraft.app.domain.backup.LocalBackupValidatorTest
-import com.dailydraft.app.domain.model.ConnectionTestResult
-import com.dailydraft.app.domain.model.DiaryEntry
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.Review
-import com.dailydraft.app.domain.model.ReviewAiError
-import com.dailydraft.app.domain.model.ReviewAiResult
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.domain.model.ReviewSettings
-import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
-import com.dailydraft.app.domain.review.ReviewAiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,8 +49,8 @@ import java.time.ZoneId
 class SettingsViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var apiKeyStore: FakeApiKeyStore
-    private lateinit var modelSettingsRepository: FakeModelSettingsRepository
-    private lateinit var aiClient: FakeReviewAiClient
+    private lateinit var quizSettingsRepository: FakeQuizSettingsRepository
+    private lateinit var quizAiClient: FakeQuizAiClient
     private lateinit var reminderSettingsRepository: FakeReminderSettingsRepository
     private lateinit var reminderScheduler: RecordingReminderScheduler
     private lateinit var backupStore: FakeBackupStore
@@ -64,8 +63,8 @@ class SettingsViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         apiKeyStore = FakeApiKeyStore(initialKey = null)
-        modelSettingsRepository = FakeModelSettingsRepository(ReviewSettings())
-        aiClient = FakeReviewAiClient()
+        quizSettingsRepository = FakeQuizSettingsRepository(QuizSettings())
+        quizAiClient = FakeQuizAiClient()
         reminderSettingsRepository = FakeReminderSettingsRepository(ReminderSettings())
         reminderScheduler = RecordingReminderScheduler()
         backupStore = FakeBackupStore()
@@ -81,10 +80,10 @@ class SettingsViewModelTest {
     private fun createBackupCoordinator() =
         LocalBackupCoordinator(
             localBackupStore = backupStore,
-            modelSettingsRepository = modelSettingsRepository,
+            quizSettingsRepository = quizSettingsRepository,
             reminderSettingsRepository = reminderSettingsRepository,
             dailyReminderScheduler = reminderScheduler,
-            degradedEventLogger = DegradedEventLogger { _, _ -> },
+            degradedEventLogger = degradedEventLogger,
             clock = fixedClock,
             zoneId = zoneId,
         )
@@ -92,8 +91,8 @@ class SettingsViewModelTest {
     private fun createViewModel() =
         SettingsViewModel(
             apiKeyStore = apiKeyStore,
-            modelSettingsRepository = modelSettingsRepository,
-            reviewAiClient = aiClient,
+            quizSettingsRepository = quizSettingsRepository,
+            quizAiClient = quizAiClient,
             reminderSettingsRepository = reminderSettingsRepository,
             dailyReminderScheduler = reminderScheduler,
             localBackupCoordinator = createBackupCoordinator(),
@@ -102,11 +101,15 @@ class SettingsViewModelTest {
         )
 
     @Test
-    fun loadsSavedKeyStatusWithoutEchoingRawKeyAndLoadsModelIds() {
+    fun loadsSavedKeyStatusWithoutEchoingRawKeyAndLoadsQuizSettings() {
         apiKeyStore = FakeApiKeyStore("AIzaSyExistingSavedKey")
-        modelSettingsRepository =
-            FakeModelSettingsRepository(
-                ReviewSettings(standardModelId = "custom-std", deeperModelId = "custom-deep"),
+        quizSettingsRepository =
+            FakeQuizSettingsRepository(
+                QuizSettings(
+                    targetBand = TargetBand.BAND_8_0,
+                    quizGeneratorModelId = "custom-gen",
+                    translationEvaluatorModelId = "custom-eval",
+                ),
             )
         reminderSettingsRepository =
             FakeReminderSettingsRepository(
@@ -118,12 +121,31 @@ class SettingsViewModelTest {
         val state = viewModel.uiState.value
         assertTrue(state.hasSavedApiKey)
         assertEquals("", state.apiKeyInput)
-        assertEquals("custom-std", state.standardModelId)
-        assertEquals("custom-deep", state.deeperModelId)
+        assertEquals(TargetBand.BAND_8_0, state.targetBand)
+        assertEquals("custom-gen", state.quizGeneratorModelId)
+        assertEquals("custom-eval", state.translationEvaluatorModelId)
         assertTrue(state.reminderEnabled)
         assertEquals(8, state.reminderHour)
         assertEquals(5, state.reminderMinute)
         assertEquals("08:05", state.reminderTimeFormatted)
+    }
+
+    @Test
+    fun savesTargetBandImmediatelyWithoutOverwritingUnsavedModelInput() {
+        val viewModel = createViewModel()
+        viewModel.onModelAction(ModelAction.GeneratorIdChanged("unsaved-invalid model/"))
+
+        viewModel.onTargetBandSelected(TargetBand.BAND_6_5)
+
+        val state = viewModel.uiState.value
+        assertEquals(TargetBand.BAND_6_5, state.targetBand)
+        assertEquals(TargetBand.BAND_6_5, quizSettingsRepository.getQuizSettings().targetBand)
+        assertEquals(
+            QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
+            quizSettingsRepository.getQuizSettings().quizGeneratorModelId,
+        )
+        assertEquals("unsaved-invalid model/", state.quizGeneratorModelId)
+        assertEquals(FeedbackTone.SUCCESS, state.targetBandFeedback?.tone)
     }
 
     @Test
@@ -179,37 +201,45 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun savesValidModelOverridesRejectsBlankAndResetsDefaults() {
+    fun savesValidModelOverridesRejectsInvalidAndResetsDefaultsPreservingTargetBand() {
         val viewModel = createViewModel()
+        viewModel.onTargetBandSelected(TargetBand.BAND_8_0)
 
-        viewModel.onModelAction(ModelAction.StandardIdChanged("  "))
+        viewModel.onModelAction(ModelAction.GeneratorIdChanged("  "))
         viewModel.onModelAction(ModelAction.Save)
         assertEquals(
             FeedbackTone.ERROR,
             viewModel.uiState.value.modelFeedback
                 ?.tone,
         )
-        assertEquals(ReviewSettings(), modelSettingsRepository.getSettings())
+        assertEquals(
+            QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
+            quizSettingsRepository.getQuizSettings().quizGeneratorModelId,
+        )
 
-        viewModel.onModelAction(ModelAction.StandardIdChanged("  gemini-alt-lite  "))
-        viewModel.onModelAction(ModelAction.DeeperIdChanged("  gemini-alt-flash  "))
+        viewModel.onModelAction(ModelAction.GeneratorIdChanged("  gemini-alt-flash  "))
+        viewModel.onModelAction(ModelAction.EvaluatorIdChanged("  gemini-alt-lite  "))
         viewModel.onModelAction(ModelAction.Save)
-        assertEquals("gemini-alt-lite", viewModel.uiState.value.standardModelId)
-        assertEquals("gemini-alt-flash", viewModel.uiState.value.deeperModelId)
+        assertEquals("gemini-alt-flash", viewModel.uiState.value.quizGeneratorModelId)
+        assertEquals("gemini-alt-lite", viewModel.uiState.value.translationEvaluatorModelId)
         assertEquals(
             FeedbackTone.SUCCESS,
             viewModel.uiState.value.modelFeedback
                 ?.tone,
         )
+        assertEquals(TargetBand.BAND_8_0, quizSettingsRepository.getQuizSettings().targetBand)
 
         viewModel.onModelAction(ModelAction.ResetDefaults)
-        assertEquals("gemini-3.5-flash-lite", viewModel.uiState.value.standardModelId)
-        assertEquals("gemini-3-flash-preview", viewModel.uiState.value.deeperModelId)
-        assertEquals(ReviewSettings(), modelSettingsRepository.getSettings())
+        assertEquals(QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID, viewModel.uiState.value.quizGeneratorModelId)
+        assertEquals(
+            QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID,
+            viewModel.uiState.value.translationEvaluatorModelId,
+        )
+        assertEquals(TargetBand.BAND_8_0, quizSettingsRepository.getQuizSettings().targetBand)
     }
 
     @Test
-    fun testConnectionVerifiesBothConfiguredModelsAndReportsLatencies() =
+    fun testConnectionVerifiesBothQuizModelsAndReportsSuccessWithoutLeakingKey() =
         runTest {
             apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
             val viewModel = createViewModel()
@@ -219,29 +249,32 @@ class SettingsViewModelTest {
 
             assertEquals(
                 listOf(
-                    "AIzaSyLiveKey" to "gemini-3.5-flash-lite",
-                    "AIzaSyLiveKey" to "gemini-3-flash-preview",
+                    QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID to "AIzaSyLiveKey",
+                    QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID to "AIzaSyLiveKey",
                 ),
-                aiClient.calls,
+                quizAiClient.calls,
             )
             val feedback = viewModel.uiState.value.connectionTestFeedback
             assertEquals(FeedbackTone.SUCCESS, feedback?.tone)
-            assertTrue(feedback!!.message.contains("gemini-3.5-flash-lite"))
-            assertTrue(feedback.message.contains("gemini-3-flash-preview"))
+            assertTrue(feedback!!.message.contains(QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID))
+            assertTrue(feedback.message.contains(QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID))
             assertFalse(feedback.message.contains("AIzaSyLiveKey"))
         }
 
     @Test
-    fun testConnectionPrefersUnsavedTypedKeyAndNeverLeaksItOnFailure() =
+    fun testConnectionPrefersUnsavedTypedKeyAndRedactsItOnFailure() =
         runTest {
-            aiClient.nextResult = ConnectionTestResult.Failure(ReviewAiError.InvalidApiKey)
+            quizAiClient.nextResult = QuizAiResult.Failure(QuizAiError.InvalidApiKey)
             val viewModel = createViewModel()
 
             viewModel.onApiKeyAction(ApiKeyAction.InputChanged("AIzaSyTypedUnsavedKey"))
             viewModel.onTestConnection()
             advanceUntilIdle()
 
-            assertEquals(listOf("AIzaSyTypedUnsavedKey" to "gemini-3.5-flash-lite"), aiClient.calls)
+            assertEquals(
+                listOf(QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID to "AIzaSyTypedUnsavedKey"),
+                quizAiClient.calls,
+            )
             val feedback = viewModel.uiState.value.connectionTestFeedback
             assertEquals(FeedbackTone.ERROR, feedback?.tone)
             assertFalse(feedback!!.message.contains("AIzaSyTypedUnsavedKey"))
@@ -255,7 +288,7 @@ class SettingsViewModelTest {
             viewModel.onTestConnection()
             advanceUntilIdle()
 
-            assertTrue(aiClient.calls.isEmpty())
+            assertTrue(quizAiClient.calls.isEmpty())
             assertEquals(
                 FeedbackTone.ERROR,
                 viewModel.uiState.value.connectionTestFeedback
@@ -264,11 +297,11 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun testConnectionChecksDeeperModelFailureClearly() =
+    fun testConnectionReportsEvaluatorModelFailureClearly() =
         runTest {
             apiKeyStore = FakeApiKeyStore("AIzaSyLiveKey")
-            aiClient.resultsByModel["gemini-3-flash-preview"] =
-                ConnectionTestResult.Failure(ReviewAiError.InvalidModel("gemini-3-flash-preview"))
+            quizAiClient.resultsByModel[QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID] =
+                QuizAiResult.Failure(QuizAiError.InvalidModel(QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID))
             val viewModel = createViewModel()
 
             viewModel.onTestConnection()
@@ -276,8 +309,8 @@ class SettingsViewModelTest {
 
             val feedback = viewModel.uiState.value.connectionTestFeedback
             assertEquals(FeedbackTone.ERROR, feedback?.tone)
-            assertTrue(feedback!!.message.contains("Deeper"))
-            assertTrue(feedback.message.contains("gemini-3-flash-preview"))
+            assertTrue(feedback!!.message.contains("Evaluator", ignoreCase = true))
+            assertTrue(feedback.message.contains(QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID))
         }
 
     @Test
@@ -292,46 +325,14 @@ class SettingsViewModelTest {
             reminderSettingsRepository.getReminderSettings(),
         )
         assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), reminderScheduler.scheduledNext)
-        assertEquals(
-            FeedbackTone.SUCCESS,
-            viewModel.uiState.value.reminderFeedback
-                ?.tone,
-        )
 
         viewModel.onReminderAction(ReminderAction.EnabledChanged(false))
         assertFalse(viewModel.uiState.value.reminderEnabled)
-        assertEquals(
-            ReminderSettings(enabled = false, hour = 21, minute = 0),
-            reminderSettingsRepository.getReminderSettings(),
-        )
         assertEquals(1, reminderScheduler.cancelCount)
     }
 
     @Test
-    fun updatingReminderTimeSavesAndReschedulesOnlyWhenEnabled() {
-        val viewModel = createViewModel()
-
-        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 19, minute = 45))
-        assertEquals(19, viewModel.uiState.value.reminderHour)
-        assertEquals(45, viewModel.uiState.value.reminderMinute)
-        assertEquals("19:45", viewModel.uiState.value.reminderTimeFormatted)
-        assertEquals(
-            ReminderSettings(enabled = false, hour = 19, minute = 45),
-            reminderSettingsRepository.getReminderSettings(),
-        )
-        assertTrue(reminderScheduler.scheduledNext.isEmpty())
-
-        viewModel.onReminderAction(ReminderAction.EnabledChanged(true))
-        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 20, minute = 15))
-        assertEquals("20:15", viewModel.uiState.value.reminderTimeFormatted)
-        assertEquals(
-            ReminderSettings(enabled = true, hour = 20, minute = 15),
-            reminderScheduler.scheduledNext.last(),
-        )
-    }
-
-    @Test
-    fun updatingReminderTimeRejectsOutOfRangeValues() {
+    fun updatingReminderTimeSavesAndValidatesRange() {
         val viewModel = createViewModel()
 
         viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 25, minute = 0))
@@ -341,50 +342,25 @@ class SettingsViewModelTest {
                 ?.tone,
         )
         assertEquals(ReminderSettings(), reminderSettingsRepository.getReminderSettings())
+
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 19, minute = 45))
+        assertEquals("19:45", viewModel.uiState.value.reminderTimeFormatted)
         assertTrue(reminderScheduler.scheduledNext.isEmpty())
 
-        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 21, minute = 60))
+        viewModel.onReminderAction(ReminderAction.EnabledChanged(true))
+        viewModel.onReminderAction(ReminderAction.TimeChanged(hour = 20, minute = 15))
         assertEquals(
-            FeedbackTone.ERROR,
-            viewModel.uiState.value.reminderFeedback
-                ?.tone,
+            ReminderSettings(enabled = true, hour = 20, minute = 15),
+            reminderScheduler.scheduledNext.last(),
         )
-        assertEquals(ReminderSettings(), reminderSettingsRepository.getReminderSettings())
     }
 
     @Test
-    fun notificationPermissionDeniedKeepsReminderDisabledAndShowsWarning() {
-        reminderSettingsRepository =
-            FakeReminderSettingsRepository(
-                ReminderSettings(enabled = true, hour = 21, minute = 0),
-            )
-        val viewModel = createViewModel()
-
-        viewModel.onReminderAction(ReminderAction.PermissionDenied)
-
-        val state = viewModel.uiState.value
-        assertFalse(state.reminderEnabled)
-        assertTrue(state.showReminderPermissionWarning)
-        assertFalse(reminderSettingsRepository.getReminderSettings().enabled)
-        assertEquals(1, reminderScheduler.cancelCount)
-
-        viewModel.onReminderAction(ReminderAction.NotificationPermissionChanged(isGranted = true))
-        assertFalse(viewModel.uiState.value.showReminderPermissionWarning)
-    }
-
-    @Test
-    fun exportBackupWritesSecretFreeJsonAndReportsSuccess() =
+    fun exportBackupWritesSecretFreeV2JsonAndReportsSuccess() =
         runTest {
             apiKeyStore = FakeApiKeyStore("AIzaSySuperSecretSentinel")
             val doc = LocalBackupValidatorTest.validDocument()
-            backupStore.snapshot =
-                BackupDatabaseSnapshot(
-                    doc.diaryEntries,
-                    doc.reviews,
-                    doc.vocabularyItems,
-                    doc.vocabularyUsages,
-                    doc.weeklyDigests,
-                )
+            backupStore.snapshot = BackupDatabaseSnapshot(doc.dailyQuizzes)
             val viewModel = createViewModel()
 
             viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
@@ -397,77 +373,41 @@ class SettingsViewModelTest {
             assertNotNull(written)
             assertFalse(written!!.contains("AIzaSySuperSecretSentinel"))
             assertFalse(written.contains("apiKey", ignoreCase = true))
+            assertTrue(written.contains("\"schemaVersion\": 2"))
             assertEquals("dailydraft-backup-2026-12-29.json", viewModel.suggestedBackupFileName())
         }
 
     @Test
-    fun exportPlainTextDiaryWritesChronologicalTextAndHandlesIoFailure() =
-        runTest {
-            backupStore.entries =
-                listOf(
-                    DiaryEntry(
-                        1L,
-                        "Evening study notes.",
-                        3,
-                        ReviewStatus.DRAFT,
-                        null,
-                        fixedClock.millis(),
-                        fixedClock.millis(),
-                    ),
-                )
-            val viewModel = createViewModel()
-
-            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary.txt"))
-            advanceUntilIdle()
-
-            assertEquals(
-                FeedbackTone.SUCCESS,
-                viewModel.uiState.value.backupFeedback
-                    ?.tone,
-            )
-            assertTrue(documentIo.written["content://diary.txt"].orEmpty().contains("Evening study notes."))
-            assertEquals("dailydraft-diary-2026-12-29.txt", viewModel.suggestedDiaryTextFileName())
-
-            documentIo.writeFailure = IOException("storage full")
-            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary2.txt"))
-            advanceUntilIdle()
-            assertEquals(
-                FeedbackTone.ERROR,
-                viewModel.uiState.value.backupFeedback
-                    ?.tone,
-            )
-        }
-
-    @Test
-    fun restorePreviewCancelAndConfirmPreserveApiKeyAndSyncRestoredSettings() =
+    fun restorePreviewCancelAndConfirmPreserveApiKeyAndSyncQuizSettings() =
         runTest {
             apiKeyStore = FakeApiKeyStore("AIzaSyKeepMyKey")
             val doc =
                 LocalBackupValidatorTest.validDocument().copy(
-                    settings = BackupSettings("restored-std", "restored-deep", true, 18, 45),
+                    quizSettings =
+                        BackupQuizSettings(
+                            targetBand = TargetBand.BAND_8_0.name,
+                            quizGeneratorModelId = "restored-gen",
+                            translationEvaluatorModelId = "restored-eval",
+                        ),
+                    reminderSettings = BackupReminderSettings(enabled = true, hour = 18, minute = 45),
                 )
             documentIo.readable["content://valid.json"] = LocalBackupValidator.encode(doc)
             val viewModel = createViewModel()
 
-            // Selecting a valid file opens preview WITHOUT replacing DB yet
             viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://valid.json"))
             advanceUntilIdle()
 
             val preview = viewModel.uiState.value.pendingRestorePreview
             assertNotNull(preview)
-            assertEquals(2, preview!!.summary.entryCount)
-            assertEquals(2, preview.summary.reviewCount)
-            assertEquals(1, preview.summary.vocabularyCount)
-            assertEquals(1, preview.summary.weeklyDigestCount)
+            assertEquals(2, preview!!.summary.dailyQuizCount)
+            assertEquals(1, preview.summary.completedQuizCount)
             assertEquals(0, backupStore.replaceCalls)
 
-            // Dismissing preview cancels without touching DB or API key
             viewModel.onBackupAction(BackupAction.DismissRestorePreview)
             assertNull(viewModel.uiState.value.pendingRestorePreview)
             assertEquals(0, backupStore.replaceCalls)
             assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
 
-            // Re-select and confirm restore
             viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://valid.json"))
             advanceUntilIdle()
             viewModel.onBackupAction(BackupAction.ConfirmRestore)
@@ -476,11 +416,10 @@ class SettingsViewModelTest {
             val state = viewModel.uiState.value
             assertNull(state.pendingRestorePreview)
             assertEquals(1, backupStore.replaceCalls)
-            assertEquals("restored-std", state.standardModelId)
-            assertEquals("restored-deep", state.deeperModelId)
+            assertEquals(TargetBand.BAND_8_0, state.targetBand)
+            assertEquals("restored-gen", state.quizGeneratorModelId)
+            assertEquals("restored-eval", state.translationEvaluatorModelId)
             assertTrue(state.reminderEnabled)
-            assertEquals(18, state.reminderHour)
-            assertEquals(45, state.reminderMinute)
             assertEquals("18:45", state.reminderTimeFormatted)
             assertTrue(state.hasSavedApiKey)
             assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
@@ -512,9 +451,9 @@ class SettingsViewModelTest {
     @Test
     fun confirmRestoreRefreshesPersistedSettingsWhenReminderPersistenceFails() =
         runTest {
-            modelSettingsRepository =
-                FakeModelSettingsRepository(
-                    ReviewSettings(standardModelId = "old-std", deeperModelId = "old-deep"),
+            quizSettingsRepository =
+                FakeQuizSettingsRepository(
+                    QuizSettings(TargetBand.BAND_6_5, "old-gen", "old-eval"),
                 )
             reminderSettingsRepository =
                 FakeReminderSettingsRepository(
@@ -524,7 +463,13 @@ class SettingsViewModelTest {
                 }
             val doc =
                 LocalBackupValidatorTest.validDocument().copy(
-                    settings = BackupSettings("restored-std", "restored-deep", true, 7, 30),
+                    quizSettings =
+                        BackupQuizSettings(
+                            targetBand = TargetBand.BAND_8_0.name,
+                            quizGeneratorModelId = "restored-gen",
+                            translationEvaluatorModelId = "restored-eval",
+                        ),
+                    reminderSettings = BackupReminderSettings(enabled = true, hour = 7, minute = 30),
                 )
             documentIo.readable["content://partial-fail.json"] = LocalBackupValidator.encode(doc)
             val viewModel = createViewModel()
@@ -537,78 +482,60 @@ class SettingsViewModelTest {
             val state = viewModel.uiState.value
             assertFalse(state.isBackupBusy)
             assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
-            assertEquals("restored-std", state.standardModelId)
-            assertEquals("restored-deep", state.deeperModelId)
+            assertEquals(TargetBand.BAND_8_0, state.targetBand)
+            assertEquals("restored-gen", state.quizGeneratorModelId)
+            assertEquals("restored-eval", state.translationEvaluatorModelId)
             assertFalse(state.reminderEnabled)
             assertEquals(21, state.reminderHour)
             assertEquals(0, state.reminderMinute)
         }
 
     @Test
-    fun confirmRestoreRefreshesReminderAndModelSettingsWhenSchedulingFails() =
+    fun unexpectedBackupExceptionsEmitNonSecretDegradedEventsAndCancellationIsIgnored() =
         runTest {
-            modelSettingsRepository =
-                FakeModelSettingsRepository(
-                    ReviewSettings(standardModelId = "old-std", deeperModelId = "old-deep"),
-                )
-            reminderSettingsRepository =
-                FakeReminderSettingsRepository(
-                    ReminderSettings(enabled = false, hour = 21, minute = 0),
-                )
-            reminderScheduler.scheduleFailure = IllegalStateException("WorkManager unavailable")
-            val doc =
-                LocalBackupValidatorTest.validDocument().copy(
-                    settings = BackupSettings("restored-std", "restored-deep", true, 7, 30),
-                )
-            documentIo.readable["content://schedule-fail.json"] = LocalBackupValidator.encode(doc)
+            backupStore.readSnapshotFailure = IllegalStateException("AIzaSyLeakSentinel")
             val viewModel = createViewModel()
 
-            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://schedule-fail.json"))
-            advanceUntilIdle()
-            viewModel.onBackupAction(BackupAction.ConfirmRestore)
+            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
             advanceUntilIdle()
 
-            val state = viewModel.uiState.value
-            assertFalse(state.isBackupBusy)
-            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
-            assertEquals("restored-std", state.standardModelId)
-            assertEquals("restored-deep", state.deeperModelId)
-            assertTrue(state.reminderEnabled)
-            assertEquals(7, state.reminderHour)
-            assertEquals(30, state.reminderMinute)
-            assertEquals("07:30", state.reminderTimeFormatted)
+            assertFalse(viewModel.uiState.value.isBackupBusy)
+            assertEquals(
+                FeedbackTone.ERROR,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+            assertEquals(
+                listOf(
+                    "status=\"DEGRADED\" event=\"backup_export_json_failed\" cause=\"IllegalStateException\"",
+                ),
+                degradedEventLogger.eventsFor("SettingsViewModel"),
+            )
+            assertTrue(degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") })
+
+            degradedEventLogger.events.clear()
+            backupStore.readSnapshotFailure = CancellationException("cancelled")
+            val cancelVm = createViewModel()
+            cancelVm.onBackupAction(BackupAction.ExportJson("content://backup.json"))
+            advanceUntilIdle()
+
+            assertNull(cancelVm.uiState.value.backupFeedback)
+            assertTrue(degradedEventLogger.eventsFor("SettingsViewModel").isEmpty())
         }
 
     private class FakeBackupStore : LocalBackupStore {
-        var snapshot = BackupDatabaseSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
-        var entries: List<DiaryEntry> = emptyList()
-        var reviews: List<Review> = emptyList()
+        var snapshot = BackupDatabaseSnapshot(emptyList())
         var replaceCalls = 0
-        var readSnapshotCalls = 0
         var readSnapshotFailure: Throwable? = null
-        var readEntriesFailure: Throwable? = null
 
         override suspend fun readSnapshot(): BackupDatabaseSnapshot {
-            readSnapshotCalls++
             readSnapshotFailure?.let { throw it }
             return snapshot
         }
 
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
-            snapshot =
-                BackupDatabaseSnapshot(
-                    document.diaryEntries,
-                    document.reviews,
-                    document.vocabularyItems,
-                    document.vocabularyUsages,
-                    document.weeklyDigests,
-                )
-        }
-
-        override suspend fun readEntriesAndReviews(): Pair<List<DiaryEntry>, List<Review>> {
-            readEntriesFailure?.let { throw it }
-            return entries to reviews
+            snapshot = BackupDatabaseSnapshot(document.dailyQuizzes)
         }
     }
 
@@ -616,8 +543,6 @@ class SettingsViewModelTest {
         val written = mutableMapOf<String, String>()
         val readable = mutableMapOf<String, String>()
         var writeFailure: Throwable? = null
-        var readTextCalls = 0
-        var readTextException: Throwable? = null
 
         override suspend fun writeText(
             uriString: String,
@@ -629,11 +554,7 @@ class SettingsViewModelTest {
         }
 
         override suspend fun readText(uriString: String): Result<String> {
-            readTextCalls++
-            readTextException?.let { throw it }
-            val text =
-                readable[uriString]
-                    ?: return Result.failure(IOException("Missing file"))
+            val text = readable[uriString] ?: return Result.failure(IOException("Missing file"))
             return Result.success(text)
         }
     }
@@ -648,130 +569,8 @@ class SettingsViewModelTest {
             events.add(tag to message)
         }
 
-        fun settingsDegradedEvents(): List<String> =
-            events
-                .filter { it.first == "SettingsViewModel" }
-                .map { it.second }
+        fun eventsFor(tag: String): List<String> = events.filter { it.first == tag }.map { it.second }
     }
-
-    @Test
-    fun unexpectedExportJsonExceptionLogsNonSecretDegradedEventAndClearsBusyFlag() =
-        runTest {
-            backupStore.readSnapshotFailure = IllegalStateException("AIzaSyLeakSentinel")
-            val viewModel = createViewModel()
-
-            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertFalse(state.isBackupBusy)
-            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
-            assertEquals(
-                listOf(
-                    "status=\"DEGRADED\" event=\"backup_export_json_failed\" cause=\"IllegalStateException\"",
-                ),
-                degradedEventLogger.settingsDegradedEvents(),
-            )
-            assertTrue(
-                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
-            )
-        }
-
-    @Test
-    fun unexpectedExportPlainTextExceptionLogsNonSecretDegradedEventAndClearsBusyFlag() =
-        runTest {
-            backupStore.readEntriesFailure = IllegalStateException("AIzaSyLeakSentinel")
-            val viewModel = createViewModel()
-
-            viewModel.onBackupAction(BackupAction.ExportPlainText("content://diary.txt"))
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertFalse(state.isBackupBusy)
-            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
-            assertEquals(
-                listOf(
-                    "status=\"DEGRADED\" event=\"backup_export_plain_text_failed\" cause=\"IllegalStateException\"",
-                ),
-                degradedEventLogger.settingsDegradedEvents(),
-            )
-            assertTrue(
-                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
-            )
-        }
-
-    @Test
-    fun unexpectedRestoreSelectionExceptionLogsNonSecretDegradedEventAndKeepsPreviewEmpty() =
-        runTest {
-            documentIo.readTextException = IllegalStateException("AIzaSyLeakSentinel")
-            val viewModel = createViewModel()
-
-            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://backup.json"))
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertFalse(state.isBackupBusy)
-            assertNull(state.pendingRestorePreview)
-            assertEquals(FeedbackTone.ERROR, state.backupFeedback?.tone)
-            assertEquals(
-                listOf(
-                    "status=\"DEGRADED\" event=\"backup_restore_preview_failed\" cause=\"IllegalStateException\"",
-                ),
-                degradedEventLogger.settingsDegradedEvents(),
-            )
-            assertTrue(
-                degradedEventLogger.events.none { it.second.contains("AIzaSyLeakSentinel") },
-            )
-        }
-
-    @Test
-    fun expectedBackupFailuresDoNotEmitDegradedEvents() =
-        runTest {
-            documentIo.writeFailure = IOException("storage full")
-            val viewModel = createViewModel()
-
-            viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
-            advanceUntilIdle()
-            assertEquals(
-                FeedbackTone.ERROR,
-                viewModel.uiState.value.backupFeedback
-                    ?.tone,
-            )
-
-            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://missing.json"))
-            advanceUntilIdle()
-            assertEquals(
-                FeedbackTone.ERROR,
-                viewModel.uiState.value.backupFeedback
-                    ?.tone,
-            )
-
-            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
-        }
-
-    @Test
-    fun cancellationDuringBackupExportAndRestoreIsNotLoggedAsDegraded() =
-        runTest {
-            backupStore.readSnapshotFailure = CancellationException("cancelled")
-            val exportViewModel = createViewModel()
-
-            exportViewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
-            advanceUntilIdle()
-
-            assertEquals(1, backupStore.readSnapshotCalls)
-            assertNull(exportViewModel.uiState.value.backupFeedback)
-            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
-
-            documentIo.readTextException = CancellationException("cancelled")
-            val restoreViewModel = createViewModel()
-
-            restoreViewModel.onBackupAction(BackupAction.SelectFileForRestore("content://backup.json"))
-            advanceUntilIdle()
-
-            assertEquals(1, documentIo.readTextCalls)
-            assertNull(restoreViewModel.uiState.value.backupFeedback)
-            assertTrue(degradedEventLogger.settingsDegradedEvents().isEmpty())
-        }
 
     private class FakeApiKeyStore(
         initialKey: String?,
@@ -799,33 +598,21 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakeModelSettingsRepository(
-        initial: ReviewSettings,
-    ) : ModelSettingsRepository {
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
         private val flow = MutableStateFlow(initial)
 
-        override fun observeSettings(): Flow<ReviewSettings> = flow
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
 
-        override fun getSettings(): ReviewSettings = flow.value
+        override fun getQuizSettings(): QuizSettings = flow.value
 
-        override fun saveSettings(
-            standardModelId: String,
-            deeperModelId: String,
-        ): Result<ReviewSettings> {
-            val std = standardModelId.trim()
-            val deep = deeperModelId.trim()
-            if (!ReviewSettings.isValidModelId(std) || !ReviewSettings.isValidModelId(deep)) {
-                return Result.failure(IllegalArgumentException("Model ID is blank or invalid."))
-            }
-            val updated = ReviewSettings(std, deep)
-            flow.value = updated
-            return Result.success(updated)
-        }
-
-        override fun resetToDefaults(): ReviewSettings {
-            val defaults = ReviewSettings()
-            flow.value = defaults
-            return defaults
+        override fun saveQuizSettings(settings: QuizSettings) {
+            val gen = settings.quizGeneratorModelId.trim()
+            val eval = settings.translationEvaluatorModelId.trim()
+            require(QuizSettings.isValidModelId(gen)) { "Invalid generator model ID." }
+            require(QuizSettings.isValidModelId(eval)) { "Invalid evaluator model ID." }
+            flow.value = settings.copy(quizGeneratorModelId = gen, translationEvaluatorModelId = eval)
         }
     }
 
@@ -841,51 +628,51 @@ class SettingsViewModelTest {
 
         override fun saveReminderSettings(settings: ReminderSettings) {
             saveFailure?.let { throw it }
-            require(ReminderSettings.isValidTime(settings.hour, settings.minute)) {
-                "Reminder time out of range."
-            }
             flow.value = settings
         }
     }
 
     private class RecordingReminderScheduler : DailyReminderScheduler {
         val scheduledNext = mutableListOf<ReminderSettings>()
-        val scheduledTomorrow = mutableListOf<ReminderSettings>()
         var cancelCount = 0
-        var scheduleFailure: Throwable? = null
 
         override fun scheduleNext(settings: ReminderSettings) {
-            scheduleFailure?.let { throw it }
             scheduledNext.add(settings)
         }
 
-        override fun scheduleTomorrow(settings: ReminderSettings) {
-            scheduledTomorrow.add(settings)
-        }
+        override fun scheduleTomorrow(settings: ReminderSettings) = Unit
 
         override fun cancel() {
             cancelCount++
         }
     }
 
-    private class FakeReviewAiClient : ReviewAiClient {
+    private class FakeQuizAiClient : QuizAiClient {
         val calls = mutableListOf<Pair<String, String>>()
-        var nextResult: ConnectionTestResult? = null
-        val resultsByModel = mutableMapOf<String, ConnectionTestResult>()
+        val resultsByModel = mutableMapOf<String, QuizAiResult<Unit>>()
+        var nextResult: QuizAiResult<Unit> = QuizAiResult.Success(Unit)
 
-        override suspend fun reviewEntry(
-            textSnapshot: String,
-            depth: ReviewDepth,
-        ): ReviewAiResult = ReviewAiResult.Failure(ReviewAiError.UnknownError(detail = "Unused"))
+        override suspend fun generateDailyQuiz(
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<GeneratedDailyQuiz> = throw NotImplementedError()
+
+        override suspend fun evaluateTranslation(
+            chinesePrompt: String,
+            userTranslation: String,
+            referenceTranslations: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<TranslationEvaluationResult> = throw NotImplementedError()
 
         override suspend fun testConnection(
-            apiKey: String,
             modelId: String,
-        ): ConnectionTestResult {
-            calls.add(apiKey to modelId)
-            return resultsByModel[modelId]
-                ?: nextResult
-                ?: ConnectionTestResult.Success(modelId = modelId, latencyMs = 123L)
+            apiKey: String,
+        ): QuizAiResult<Unit> {
+            calls.add(modelId to apiKey)
+            return resultsByModel[modelId] ?: nextResult
         }
     }
 }

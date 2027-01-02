@@ -2,6 +2,7 @@ package com.dailydraft.app.data.work
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
@@ -14,16 +15,18 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
-import com.dailydraft.app.domain.model.DiaryEntry
+import com.dailydraft.app.domain.backup.LocalBackupValidatorTest
+import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
-import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +46,7 @@ import java.time.ZoneId
 class DailyReminderWorkerTest {
     private lateinit var context: Context
     private lateinit var settingsRepository: FakeReminderSettingsRepository
-    private lateinit var journalRepository: FakeJournalRepository
+    private lateinit var dailyQuizRepository: FakeDailyQuizRepository
     private lateinit var notifier: RecordingNotifier
     private lateinit var scheduler: RecordingReminderScheduler
     private val taipeiZone = ZoneId.of("Asia/Taipei")
@@ -60,7 +63,7 @@ class DailyReminderWorkerTest {
             FakeReminderSettingsRepository(
                 ReminderSettings(enabled = true, hour = 21, minute = 0),
             )
-        journalRepository = FakeJournalRepository()
+        dailyQuizRepository = FakeDailyQuizRepository()
         notifier = RecordingNotifier()
         scheduler = RecordingReminderScheduler()
     }
@@ -77,7 +80,7 @@ class DailyReminderWorkerTest {
                         appContext = appContext,
                         workerParams = workerParameters,
                         reminderSettingsRepository = settingsRepository,
-                        journalRepository = journalRepository,
+                        dailyQuizRepository = dailyQuizRepository,
                         notifier = notifier,
                         scheduler = scheduler,
                         clock = clock,
@@ -101,18 +104,10 @@ class DailyReminderWorkerTest {
         }
 
     @Test
-    fun enabledWithNoEntryTodayNotifiesAndSchedulesTomorrow() =
+    fun enabledWithNoQuizTodayNotifiesAndSchedulesTomorrow() =
         runTest {
-            // Entry from yesterday in Asia/Taipei (2026-12-28 23:00 Asia/Taipei = 2026-12-28T15:00:00Z)
-            journalRepository.setEntries(
-                listOf(
-                    entryAt(
-                        id = 1L,
-                        createdAt = Instant.parse("2026-12-28T15:00:00Z").toEpochMilli(),
-                        status = ReviewStatus.REVIEWED,
-                    ),
-                ),
-            )
+            // Yesterday's quiz is completed, today's is missing.
+            dailyQuizRepository.upsert(quizFor(dateKey = "2026-12-28", completedAt = 1_735_000_000_000L))
 
             val result = buildWorker().doWork()
 
@@ -122,17 +117,21 @@ class DailyReminderWorkerTest {
         }
 
     @Test
-    fun enabledWithDraftEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() =
+    fun enabledWithIncompleteQuizTodayNotifiesAndSchedulesTomorrow() =
         runTest {
-            journalRepository.setEntries(
-                listOf(
-                    entryAt(
-                        id = 1L,
-                        createdAt = Instant.parse("2026-12-29T01:00:00Z").toEpochMilli(), // 09:00 Asia/Taipei
-                        status = ReviewStatus.DRAFT,
-                    ),
-                ),
-            )
+            dailyQuizRepository.upsert(quizFor(dateKey = "2026-12-29", completedAt = null))
+
+            val result = buildWorker().doWork()
+
+            assertEquals(ListenableWorker.Result.success(), result)
+            assertEquals(1, notifier.shownCount)
+            assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
+        }
+
+    @Test
+    fun enabledWithCompletedQuizTodaySuppressesNotificationAndReschedulesTomorrow() =
+        runTest {
+            dailyQuizRepository.upsert(quizFor(dateKey = "2026-12-29", completedAt = 1_735_470_000_000L))
 
             val result = buildWorker().doWork()
 
@@ -142,40 +141,13 @@ class DailyReminderWorkerTest {
         }
 
     @Test
-    fun enabledWithReviewedEntryTodaySmartlySkipsNotificationAndReschedulesTomorrow() =
-        runTest {
-            journalRepository.setEntries(
-                listOf(
-                    entryAt(
-                        id = 2L,
-                        createdAt = Instant.parse("2026-12-29T08:00:00Z").toEpochMilli(), // 16:00 Asia/Taipei
-                        status = ReviewStatus.REVIEWED,
-                    ),
-                ),
-            )
-
-            val result = buildWorker().doWork()
-
-            assertEquals(ListenableWorker.Result.success(), result)
-            assertEquals(0, notifier.shownCount)
-            assertEquals(listOf(ReminderSettings(enabled = true, hour = 21, minute = 0)), scheduler.scheduledTomorrow)
-        }
-
-    @Test
-    fun usesLocalTimezoneDayBoundaryForSmartSkip() =
+    fun usesLocalTimezoneDateKeyWhenCheckingTodayQuiz() =
         runTest {
             // 2026-12-28T16:30:00Z is 2026-12-29 00:30 in Asia/Taipei (today locally, yesterday in UTC)
-            journalRepository.setEntries(
-                listOf(
-                    entryAt(
-                        id = 3L,
-                        createdAt = Instant.parse("2026-12-28T16:30:00Z").toEpochMilli(),
-                        status = ReviewStatus.PENDING_REVIEW,
-                    ),
-                ),
-            )
+            val earlyMorningClock = Clock.fixed(Instant.parse("2026-12-28T16:30:00Z"), taipeiZone)
+            dailyQuizRepository.upsert(quizFor(dateKey = "2026-12-29", completedAt = 1_735_403_400_000L))
 
-            val result = buildWorker().doWork()
+            val result = buildWorker(clock = earlyMorningClock).doWork()
 
             assertEquals(ListenableWorker.Result.success(), result)
             assertEquals(0, notifier.shownCount)
@@ -209,7 +181,7 @@ class DailyReminderWorkerTest {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun notifierWithPermissionCreatesChannelAndPostsNotification() {
+    fun notifierWithPermissionCreatesChannelAndPostsQuizNotificationCopy() {
         val loggedEvents = mutableListOf<Pair<String, String>>()
         val app = context as Application
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -229,10 +201,24 @@ class DailyReminderWorkerTest {
         assertTrue(loggedEvents.isEmpty())
         val channel = notificationManager.getNotificationChannel(AndroidDailyReminderNotifier.CHANNEL_ID)
         assertNotNull(channel)
+        assertTrue(channel.name.toString().contains("quiz", ignoreCase = true))
         val active = shadowOf(notificationManager).allNotifications
         assertEquals(1, active.size)
-        assertEquals(AndroidDailyReminderNotifier.CHANNEL_ID, active.single().channelId)
-        assertNotNull(active.single().contentIntent)
+        val notification = active.single()
+        assertEquals(AndroidDailyReminderNotifier.CHANNEL_ID, notification.channelId)
+        assertNotNull(notification.contentIntent)
+        val title =
+            notification.extras
+                .getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString()
+                .orEmpty()
+        val text =
+            notification.extras
+                .getCharSequence(Notification.EXTRA_TEXT)
+                ?.toString()
+                .orEmpty()
+        assertTrue("Expected IELTS quiz title, got: $title", title.contains("quiz", ignoreCase = true))
+        assertTrue("Expected IELTS quiz body, got: $text", text.contains("translation", ignoreCase = true))
     }
 
     @Test
@@ -249,7 +235,6 @@ class DailyReminderWorkerTest {
         assertEquals(WorkInfo.State.ENQUEUED, first.single().state)
         val firstId = first.single().id
 
-        // Replacing schedule creates a new work request under the same unique name
         realScheduler.scheduleNext(settings.copy(hour = 23, minute = 15))
         val replaced = workManager.getWorkInfosForUniqueWork(DailyReminderWorker.UNIQUE_WORK_NAME).get()
         assertEquals(1, replaced.size)
@@ -274,19 +259,30 @@ class DailyReminderWorkerTest {
         assertTrue(infos.isEmpty() || infos.all { it.state == WorkInfo.State.CANCELLED })
     }
 
-    private fun entryAt(
-        id: Long,
-        createdAt: Long,
-        status: ReviewStatus,
-    ) = DiaryEntry(
-        id = id,
-        body = "Sample diary entry $id",
-        wordCount = 4,
-        reviewStatus = status,
-        pendingReviewDepth = null,
-        createdAt = createdAt,
-        updatedAt = createdAt,
-    )
+    private fun quizFor(
+        dateKey: String,
+        completedAt: Long?,
+    ): DailyQuiz =
+        DailyQuiz(
+            dateKey = dateKey,
+            targetBand = TargetBand.BAND_7_5,
+            questions =
+                LocalBackupValidatorTest.sampleQuestions(
+                    selectedIndexForAll =
+                        if (completedAt !=
+                            null
+                        ) {
+                            0
+                        } else {
+                            null
+                        },
+                ),
+            translationPrompt = LocalBackupValidatorTest.samplePrompt(),
+            selfChecked = completedAt != null,
+            generationModelId = QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
+            createdAt = 1_735_400_000_000L,
+            completedAt = completedAt,
+        )
 
     private class FakeReminderSettingsRepository(
         initial: ReminderSettings,
@@ -302,46 +298,23 @@ class DailyReminderWorkerTest {
         }
     }
 
-    private class FakeJournalRepository : JournalRepository {
-        private val flow = MutableStateFlow<List<DiaryEntry>>(emptyList())
+    private class FakeDailyQuizRepository : DailyQuizRepository {
+        private val quizzes = MutableStateFlow<Map<String, DailyQuiz>>(emptyMap())
 
-        fun setEntries(entries: List<DiaryEntry>) {
-            flow.value = entries
+        override fun observeAll(): Flow<List<DailyQuiz>> =
+            quizzes.map { map -> map.values.sortedByDescending { it.dateKey } }
+
+        override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = quizzes.map { it[dateKey] }
+
+        override suspend fun getByDate(dateKey: String): DailyQuiz? = quizzes.value[dateKey]
+
+        override suspend fun upsert(quiz: DailyQuiz) {
+            quizzes.value = quizzes.value + (quiz.dateKey to quiz)
         }
 
-        override fun observeEntries(): Flow<List<DiaryEntry>> = flow
-
-        override fun observeEntry(entryId: Long): Flow<DiaryEntry?> = throw NotImplementedError()
-
-        override suspend fun getEntry(entryId: Long): DiaryEntry? = flow.value.firstOrNull { it.id == entryId }
-
-        override suspend fun getEntriesByStatus(status: ReviewStatus): List<DiaryEntry> =
-            flow.value.filter { it.reviewStatus == status }
-
-        override suspend fun getTodayLatestDraft(
-            nowMillis: Long,
-            zoneId: ZoneId,
-        ): DiaryEntry? = null
-
-        override suspend fun saveDraft(
-            entryId: Long?,
-            body: String,
-            nowMillis: Long,
-        ): DiaryEntry? = null
-
-        override suspend fun createEntry(
-            body: String,
-            nowMillis: Long,
-        ): DiaryEntry? = null
-
-        override suspend fun updateReviewStatus(
-            entryId: Long,
-            status: ReviewStatus,
-            pendingDepth: ReviewDepth?,
-            updatedAt: Long,
-        ) = Unit
-
-        override suspend fun deleteEntry(entryId: Long) = Unit
+        override suspend fun deleteByDate(dateKey: String) {
+            quizzes.value = quizzes.value - dateKey
+        }
     }
 
     private class RecordingNotifier : DailyReminderNotifier {
