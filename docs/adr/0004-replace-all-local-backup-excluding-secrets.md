@@ -3,7 +3,7 @@ status: accepted
 ---
 # Atomic Replace-All Local Backup Excluding Secrets
 
-DailyDraft exports all local learning data (`DiaryEntry`, `Review`, `VocabularyItem`, `VocabularyUsage`, `WeeklyMistakeDigest`, and non-secret preferences) as a versioned JSON `Local Backup` via Android Storage Access Framework, and restores it via an atomic Replace-All transaction after explicit user confirmation. The user's Gemini API key (`EncryptedApiKeyStore`) is strictly excluded from backups so exported files never contain plaintext credentials.
+DailyDraft exports all local learning data (`DailyQuiz` records including MCQ responses and translation evaluations, plus non-secret quiz, model, and reminder preferences — replacing the pre-ADR-0005 diary/review/vocabulary/digest entities in backup schema v2) as a versioned JSON `Local Backup` via Android Storage Access Framework, and restores it via an atomic Replace-All transaction after explicit user confirmation. The user's Gemini API key (`EncryptedApiKeyStore`) is strictly excluded from backups so exported files never contain plaintext credentials.
 
 ## Considered Options
 
