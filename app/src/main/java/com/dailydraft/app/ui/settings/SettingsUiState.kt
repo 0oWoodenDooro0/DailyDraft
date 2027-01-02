@@ -2,6 +2,7 @@ package com.dailydraft.app.ui.settings
 
 import com.dailydraft.app.domain.backup.BackupSummary
 import com.dailydraft.app.domain.backup.LocalBackupDocument
+import com.dailydraft.app.domain.model.CategoryDifficultySnapshot
 import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.TargetBand
@@ -27,6 +28,7 @@ data class SettingsUiState(
     val apiKeyVisible: Boolean = false,
     val apiKeyFeedback: SettingsFeedback? = null,
     val targetBand: TargetBand = TargetBand.BAND_7_5,
+    val categoryDifficultySnapshot: CategoryDifficultySnapshot? = null,
     val targetBandFeedback: SettingsFeedback? = null,
     val quizGeneratorModelId: String = QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
     val translationEvaluatorModelId: String = QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID,

@@ -4,7 +4,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dailydraft.app.data.local.entity.CategoryDifficultyEntity
 import com.dailydraft.app.data.local.entity.DailyQuizEntity
+import com.dailydraft.app.data.local.entity.VocabularyEntryEntity
 import com.dailydraft.app.di.DatabaseModule
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -23,7 +25,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class DailyDraftDatabaseMigrationTest {
     private lateinit var context: Context
-    private val dbName = "migration-test-to-v3.db"
+    private val dbName = "migration-test-to-v4.db"
     private var migratedDb: DailyDraftDatabase? = null
 
     private val retiredTables =
@@ -48,38 +50,64 @@ class DailyDraftDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesPopulatedV1DatabaseThroughV2ToV3DroppingLegacyTables() =
+    fun migratesPopulatedV1DatabaseThroughV2AndV3ToV4DroppingLegacyTables() =
         runTest {
             seedVersion1Database()
 
             val database =
                 Room
                     .databaseBuilder(context, DailyDraftDatabase::class.java, dbName)
-                    .addMigrations(DatabaseModule.MIGRATION_1_2, DatabaseModule.MIGRATION_2_3)
-                    .allowMainThreadQueries()
+                    .addMigrations(
+                        DatabaseModule.MIGRATION_1_2,
+                        DatabaseModule.MIGRATION_2_3,
+                        DatabaseModule.MIGRATION_3_4,
+                    ).allowMainThreadQueries()
                     .build()
             migratedDb = database
 
-            assertMigratedV3SchemaAndRoundTrip(database, dateKey = "2027-01-01")
+            assertMigratedV4SchemaAndRoundTrip(database, dateKey = "2027-01-01")
         }
 
     @Test
-    fun migratesPopulatedV2DatabaseToV3CreatingDailyQuizzesAndDroppingLegacyTables() =
+    fun migratesPopulatedV2DatabaseThroughV3ToV4CreatingNewTablesAndDroppingLegacyTables() =
         runTest {
             seedVersion2Database()
 
             val database =
                 Room
                     .databaseBuilder(context, DailyDraftDatabase::class.java, dbName)
-                    .addMigrations(DatabaseModule.MIGRATION_2_3)
+                    .addMigrations(DatabaseModule.MIGRATION_2_3, DatabaseModule.MIGRATION_3_4)
                     .allowMainThreadQueries()
                     .build()
             migratedDb = database
 
-            assertMigratedV3SchemaAndRoundTrip(database, dateKey = "2027-01-02")
+            assertMigratedV4SchemaAndRoundTrip(database, dateKey = "2027-01-02")
         }
 
-    private suspend fun assertMigratedV3SchemaAndRoundTrip(
+    @Test
+    fun migratesPopulatedV3DatabaseToV4PreservingExistingQuizzesAndCreatingNewTables() =
+        runTest {
+            seedVersion3Database()
+
+            val database =
+                Room
+                    .databaseBuilder(context, DailyDraftDatabase::class.java, dbName)
+                    .addMigrations(DatabaseModule.MIGRATION_3_4)
+                    .allowMainThreadQueries()
+                    .build()
+            migratedDb = database
+
+            val preserved = database.dailyQuizDao().getByDate("2027-01-01")
+            assertEquals("BAND_7_5", preserved?.targetBand)
+            assertEquals("My preserved answer.", preserved?.translationAnswer)
+            assertEquals("{}", preserved?.categoryBandsJson)
+            assertEquals("[]", preserved?.targetVocabularyWordsJson)
+            assertEquals(6_000L, preserved?.completedAt)
+
+            assertMigratedV4SchemaAndRoundTrip(database, dateKey = "2027-01-03")
+        }
+
+    private suspend fun assertMigratedV4SchemaAndRoundTrip(
         database: DailyDraftDatabase,
         dateKey: String,
     ) {
@@ -95,9 +123,47 @@ class DailyDraftDatabaseMigrationTest {
                 generationModelId = "gemini-3-flash-preview",
                 createdAt = 5_000L,
                 completedAt = 6_000L,
+                categoryBandsJson = "{\"VOCABULARY\":6.5}",
+                targetVocabularyWordsJson = "[\"ubiquitous\"]",
             )
         database.dailyQuizDao().upsert(quizEntity)
         assertEquals(quizEntity, database.dailyQuizDao().getByDate(dateKey))
+
+        val difficultyEntity =
+            CategoryDifficultyEntity(
+                category = "VOCABULARY",
+                currentBandTenths = 65,
+                consecutiveHighScoreCount = 1,
+                lastScorePercent = 80,
+                lastDelta = "HELD",
+                updatedAt = 7_000L,
+            )
+        database.categoryDifficultyDao().upsert(difficultyEntity)
+        assertEquals(listOf(difficultyEntity), database.categoryDifficultyDao().getAll())
+
+        val vocabularyEntity =
+            VocabularyEntryEntity(
+                normalizedWord = "ubiquitous",
+                displayWord = "ubiquitous",
+                partOfSpeech = "adj.",
+                meaningZh = "無處不在的",
+                collocationOrExample = "ubiquitous smartphones",
+                sourceDateKey = dateKey,
+                sourceQuestionIndex = 0,
+                sourceContextSentence = "Smartphones are ubiquitous.",
+                masteryState = "UNFAMILIAR",
+                lookupStatus = "READY",
+                intervalDays = 1,
+                nextReviewDate = dateKey,
+                unfamiliarMarkCount = 1,
+                contextEncounterCount = 0,
+                contextCorrectCount = 0,
+                createdAt = 7_000L,
+                updatedAt = 7_000L,
+                lastReviewedAt = null,
+            )
+        database.vocabularyDao().upsert(vocabularyEntity)
+        assertEquals(vocabularyEntity, database.vocabularyDao().getByNormalizedWord("ubiquitous"))
 
         val tables =
             database.openHelper.readableDatabase
@@ -111,6 +177,8 @@ class DailyDraftDatabaseMigrationTest {
                     }
                 }
         assertTrue("Expected daily_quizzes table to exist, found: $tables", "daily_quizzes" in tables)
+        assertTrue("Expected category_difficulty table to exist, found: $tables", "category_difficulty" in tables)
+        assertTrue("Expected vocabulary_entries table to exist, found: $tables", "vocabulary_entries" in tables)
         retiredTables.forEach { legacyTable ->
             assertTrue("Expected legacy table $legacyTable to be dropped, found: $tables", legacyTable !in tables)
         }
@@ -138,6 +206,29 @@ class DailyDraftDatabaseMigrationTest {
                     source_correction_count, is_ai_generated, model_id, patterns_json, created_at
                 )
                 VALUES (40, 1000, 604801000, 2, 5, 1, 'gemini-3.5-flash-lite', '[]', 605000000)
+                """.trimIndent(),
+            )
+        }
+    }
+
+    private fun seedVersion3Database() {
+        seedFromSchemaFile(version = 3)
+        val dbFile = context.getDatabasePath(dbName)
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON;")
+            db.execSQL(
+                """
+                INSERT INTO daily_quizzes (
+                    date_key, target_band, questions_json, translation_prompt_json,
+                    translation_answer, translation_evaluation_json, self_checked,
+                    generation_model_id, created_at, completed_at
+                )
+                VALUES (
+                    '2027-01-01', 'BAND_7_5', '[]',
+                    '{"chinesePrompt":"題目","referenceTranslations":["Ref."]}',
+                    'My preserved answer.', NULL, 1,
+                    'gemini-3-flash-preview', 5000, 6000
+                )
                 """.trimIndent(),
             )
         }

@@ -29,6 +29,14 @@ enum class QuestionCategory {
 }
 
 @Serializable
+data class McqKeyVocabulary(
+    val word: String,
+    val partOfSpeech: String,
+    val meaningZh: String,
+    val collocationOrExample: String = "",
+)
+
+@Serializable
 data class McqQuestion(
     val index: Int,
     val category: QuestionCategory,
@@ -39,6 +47,8 @@ data class McqQuestion(
     val correctOptionIndex: Int,
     val explanationZh: String,
     val selectedOptionIndex: Int? = null,
+    val keyVocabulary: List<McqKeyVocabulary> = emptyList(),
+    val unfamiliarWords: List<String> = emptyList(),
 ) {
     val isAnswered: Boolean
         get() = selectedOptionIndex != null
@@ -84,6 +94,8 @@ data class DailyQuiz(
     val generationModelId: String,
     val createdAt: Long,
     val completedAt: Long? = null,
+    val categoryBands: Map<QuestionCategory, Double> = emptyMap(),
+    val targetVocabularyWords: List<String> = emptyList(),
 ) {
     val isCompleted: Boolean
         get() = completedAt != null

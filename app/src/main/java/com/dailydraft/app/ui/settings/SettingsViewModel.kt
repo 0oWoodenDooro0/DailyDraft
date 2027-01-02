@@ -2,13 +2,12 @@ package com.dailydraft.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dailydraft.app.domain.backup.BackupDocumentIo
 import com.dailydraft.app.domain.backup.BackupParseResult
-import com.dailydraft.app.domain.backup.LocalBackupCoordinator
 import com.dailydraft.app.domain.backup.RestoreOutcome
 import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
@@ -33,8 +32,8 @@ class SettingsViewModel
         private val quizAiClient: QuizAiClient,
         private val reminderSettingsRepository: ReminderSettingsRepository,
         private val dailyReminderScheduler: DailyReminderScheduler,
-        private val localBackupCoordinator: LocalBackupCoordinator,
-        private val backupDocumentIo: BackupDocumentIo,
+        private val backupServices: BackupServices,
+        private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
         private val degradedEventLogger: DegradedEventLogger,
     ) : ViewModel() {
         private val _uiState =
@@ -55,6 +54,17 @@ class SettingsViewModel
                 },
             )
         val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+        init {
+            viewModelScope.launch {
+                categoryDifficultyCoordinator.ensureInitialized()
+            }
+            viewModelScope.launch {
+                categoryDifficultyCoordinator.observeSnapshot().collect { snapshot ->
+                    _uiState.update { it.copy(categoryDifficultySnapshot = snapshot) }
+                }
+            }
+        }
 
         fun onApiKeyAction(action: ApiKeyAction) {
             when (action) {
@@ -115,22 +125,48 @@ class SettingsViewModel
 
         fun onTargetBandSelected(targetBand: TargetBand) {
             val currentPersisted = quizSettingsRepository.getQuizSettings()
+            val isLowering = targetBand.numericValue < currentPersisted.targetBand.numericValue
             try {
                 quizSettingsRepository.saveQuizSettings(currentPersisted.copy(targetBand = targetBand))
+                val message =
+                    if (isLowering) {
+                        "Target band lowered to ${targetBand.label}. Categories above it were clamped."
+                    } else {
+                        "Target band updated to ${targetBand.label}. Adaptive progress kept."
+                    }
                 _uiState.update {
                     it.copy(
                         targetBand = targetBand,
                         targetBandFeedback =
                             SettingsFeedback(
-                                message = "Target band updated to ${targetBand.label}. Applies to new quizzes.",
+                                message = message,
                                 tone = FeedbackTone.SUCCESS,
                             ),
                     )
+                }
+                viewModelScope.launch {
+                    categoryDifficultyCoordinator.clampToTargetBand(targetBand)
                 }
             } catch (e: IllegalArgumentException) {
                 logTargetBandSaveFailed(e)
             } catch (e: IllegalStateException) {
                 logTargetBandSaveFailed(e)
+            }
+        }
+
+        fun onResetAdaptiveDifficulties() {
+            val targetBand = quizSettingsRepository.getQuizSettings().targetBand
+            viewModelScope.launch {
+                categoryDifficultyCoordinator.resetToTargetBand(targetBand)
+                _uiState.update {
+                    it.copy(
+                        targetBandFeedback =
+                            SettingsFeedback(
+                                message = "Adaptive levels reset to ${targetBand.label}.",
+                                tone = FeedbackTone.SUCCESS,
+                            ),
+                    )
+                }
             }
         }
 
@@ -291,7 +327,7 @@ class SettingsViewModel
             }
         }
 
-        fun suggestedBackupFileName(): String = localBackupCoordinator.suggestedBackupFileName()
+        fun suggestedBackupFileName(): String = backupServices.coordinator.suggestedBackupFileName()
 
         private fun updateReminderEnabled(enabled: Boolean) {
             val current = _uiState.value
@@ -355,21 +391,24 @@ class SettingsViewModel
                 _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
                 val feedback =
                     try {
-                        val content = localBackupCoordinator.exportBackupJson()
-                        backupDocumentIo.writeText(uriString, content).fold(
-                            onSuccess = {
-                                SettingsFeedback(
-                                    message = "Local backup exported. Your Gemini API key was excluded for safety.",
-                                    tone = FeedbackTone.SUCCESS,
+                        val content = backupServices.coordinator.exportBackupJson()
+                        when (val parsed = backupServices.coordinator.prepareRestore(content)) {
+                            is BackupParseResult.Invalid -> {
+                                SettingsFeedback(message = parsed.errorMessage, tone = FeedbackTone.ERROR)
+                            }
+
+                            is BackupParseResult.Valid -> {
+                                backupServices.documentIo.writeText(uriString, content).fold(
+                                    onSuccess = { exportSuccessFeedback(parsed.summary) },
+                                    onFailure = { error ->
+                                        SettingsFeedback(
+                                            message = error.message ?: "Could not export backup.",
+                                            tone = FeedbackTone.ERROR,
+                                        )
+                                    },
                                 )
-                            },
-                            onFailure = { error ->
-                                SettingsFeedback(
-                                    message = error.message ?: "Could not export backup.",
-                                    tone = FeedbackTone.ERROR,
-                                )
-                            },
-                        )
+                            }
+                        }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (e: Exception) {
@@ -392,7 +431,7 @@ class SettingsViewModel
                 _uiState.update { it.copy(isBackupBusy = true, pendingRestorePreview = null, backupFeedback = null) }
                 try {
                     val jsonText =
-                        backupDocumentIo.readText(uriString).getOrElse { error ->
+                        backupServices.documentIo.readText(uriString).getOrElse { error ->
                             _uiState.update {
                                 it.copy(
                                     isBackupBusy = false,
@@ -405,7 +444,7 @@ class SettingsViewModel
                             }
                             return@launch
                         }
-                    when (val parsed = localBackupCoordinator.prepareRestore(jsonText)) {
+                    when (val parsed = backupServices.coordinator.prepareRestore(jsonText)) {
                         is BackupParseResult.Valid -> {
                             _uiState.update {
                                 it.copy(
@@ -452,7 +491,7 @@ class SettingsViewModel
 
             viewModelScope.launch {
                 _uiState.update { it.copy(isBackupBusy = true, pendingRestorePreview = null, backupFeedback = null) }
-                val outcome = localBackupCoordinator.confirmRestore(preview.document)
+                val outcome = backupServices.coordinator.confirmRestore(preview.document)
                 val feedback = restoreOutcomeFeedback(outcome)
                 if (outcome is RestoreOutcome.InvalidBackup) {
                     _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }

@@ -306,6 +306,8 @@ class DailyReminderWorkerTest {
 
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = quizzes.map { it[dateKey] }
 
+        override suspend fun getAll(): List<DailyQuiz> = quizzes.value.values.sortedByDescending { it.dateKey }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = quizzes.value[dateKey]
 
         override suspend fun upsert(quiz: DailyQuiz) {

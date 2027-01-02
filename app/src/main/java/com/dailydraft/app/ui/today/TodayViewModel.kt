@@ -2,14 +2,20 @@ package com.dailydraft.app.ui.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DailyResultSummary
 import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.quiz.AdaptiveDifficultyCalculator
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizLoadResult
+import com.dailydraft.app.domain.quiz.QuestionVocabularyCoordinator
 import com.dailydraft.app.domain.quiz.TranslationSubmitResult
 import com.dailydraft.app.domain.quiz.WeaknessTrendCalculator
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
+import com.dailydraft.app.ui.components.McqVocabActionHandler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,6 +32,9 @@ class TodayViewModel
     @Inject
     constructor(
         private val coordinator: DailyQuizCoordinator,
+        private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
+        questionVocabularyCoordinator: QuestionVocabularyCoordinator,
+        private val vocabularyBankCoordinator: VocabularyBankCoordinator,
         private val quizSettingsRepository: QuizSettingsRepository,
         clock: Clock,
     ) : ViewModel() {
@@ -46,16 +55,60 @@ class TodayViewModel
             )
         val uiState: StateFlow<TodayUiState> = _uiState.asStateFlow()
 
+        val vocabActions: McqVocabActionHandler =
+            McqVocabActionHandler(
+                scope = viewModelScope,
+                questionVocabularyCoordinator = questionVocabularyCoordinator,
+                currentDateKey = { _uiState.value.quiz?.dateKey },
+                onQuizUpdated = { updated ->
+                    _uiState.update { state ->
+                        state.copy(
+                            loadState = TodayLoadState.Ready(updated),
+                            dailyResultSummary = computeDailySummary(updated, latestAllQuizzes),
+                        )
+                    }
+                },
+                onFeedback = { message ->
+                    _uiState.update { state -> state.copy(vocabFeedbackMessage = message) }
+                },
+            )
+
         private var draftSaveJob: Job? = null
         private var isDraftDirty = false
         private var hasAppliedInitialQuiz = false
         private var loadJob: Job? = null
         private var latestAllQuizzes: List<DailyQuiz> = emptyList()
+        private var latestDifficulties: List<CategoryDifficulty> = emptyList()
 
         init {
             viewModelScope.launch {
                 quizSettingsRepository.observeQuizSettings().collect { settings ->
-                    _uiState.update { it.copy(targetBand = settings.targetBand) }
+                    _uiState.update { state ->
+                        state.copy(
+                            targetBand = settings.targetBand,
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = latestDifficulties,
+                                    allQuizzes = latestAllQuizzes,
+                                    targetBand = settings.targetBand,
+                                ),
+                        )
+                    }
+                }
+            }
+            viewModelScope.launch {
+                categoryDifficultyCoordinator.observeAll().collect { difficulties ->
+                    latestDifficulties = difficulties
+                    _uiState.update { state ->
+                        state.copy(
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = difficulties,
+                                    allQuizzes = latestAllQuizzes,
+                                    targetBand = state.targetBand,
+                                ),
+                        )
+                    }
                 }
             }
             viewModelScope.launch {
@@ -64,6 +117,12 @@ class TodayViewModel
                     _uiState.update { state ->
                         state.copy(
                             dailyResultSummary = computeDailySummary(state.quiz, allQuizzes),
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = latestDifficulties,
+                                    allQuizzes = allQuizzes,
+                                    targetBand = state.targetBand,
+                                ),
                         )
                     }
                 }
@@ -82,6 +141,13 @@ class TodayViewModel
                                 isShowingSummary = if (isInitialCompleted) true else state.isShowingSummary,
                             )
                         }
+                    }
+                }
+            }
+            viewModelScope.launch {
+                vocabularyBankCoordinator.observeAll().collect { entries ->
+                    _uiState.update { state ->
+                        state.copy(bankedEntriesByKey = entries.associateBy { it.normalizedWord })
                     }
                 }
             }

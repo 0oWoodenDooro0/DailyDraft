@@ -6,7 +6,9 @@ import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dailydraft.app.data.local.DailyDraftDatabase
+import com.dailydraft.app.data.local.dao.CategoryDifficultyDao
 import com.dailydraft.app.data.local.dao.DailyQuizDao
+import com.dailydraft.app.data.local.dao.VocabularyDao
 import com.dailydraft.app.domain.review.TransactionRunner
 import dagger.Module
 import dagger.Provides
@@ -71,6 +73,64 @@ object DatabaseModule {
             }
         }
 
+    val MIGRATION_3_4: Migration =
+        object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `daily_quizzes` ADD COLUMN `category_bands_json` TEXT NOT NULL DEFAULT '{}'",
+                )
+                db.execSQL(
+                    "ALTER TABLE `daily_quizzes` ADD COLUMN `target_vocabulary_words_json` TEXT NOT NULL DEFAULT '[]'",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `category_difficulty` (
+                        `category` TEXT NOT NULL,
+                        `current_band_tenths` INTEGER NOT NULL,
+                        `consecutive_high_score_count` INTEGER NOT NULL,
+                        `last_score_percent` INTEGER,
+                        `last_delta` TEXT NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`category`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vocabulary_entries` (
+                        `normalized_word` TEXT NOT NULL,
+                        `display_word` TEXT NOT NULL,
+                        `part_of_speech` TEXT NOT NULL,
+                        `meaning_zh` TEXT NOT NULL,
+                        `collocation_or_example` TEXT NOT NULL,
+                        `source_date_key` TEXT,
+                        `source_question_index` INTEGER,
+                        `source_context_sentence` TEXT,
+                        `mastery_state` TEXT NOT NULL,
+                        `lookup_status` TEXT NOT NULL,
+                        `interval_days` INTEGER NOT NULL,
+                        `next_review_date` TEXT NOT NULL,
+                        `unfamiliar_mark_count` INTEGER NOT NULL,
+                        `context_encounter_count` INTEGER NOT NULL,
+                        `context_correct_count` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        `last_reviewed_at` INTEGER,
+                        PRIMARY KEY(`normalized_word`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_vocabulary_entries_next_review_date` " +
+                        "ON `vocabulary_entries` (`next_review_date`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_vocabulary_entries_mastery_state` " +
+                        "ON `vocabulary_entries` (`mastery_state`)",
+                )
+            }
+        }
+
     @Provides
     @Singleton
     fun provideDatabase(
@@ -81,11 +141,18 @@ object DatabaseModule {
                 context,
                 DailyDraftDatabase::class.java,
                 DailyDraftDatabase.DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
     fun provideDailyQuizDao(database: DailyDraftDatabase): DailyQuizDao = database.dailyQuizDao()
+
+    @Provides
+    fun provideCategoryDifficultyDao(database: DailyDraftDatabase): CategoryDifficultyDao =
+        database.categoryDifficultyDao()
+
+    @Provides
+    fun provideVocabularyDao(database: DailyDraftDatabase): VocabularyDao = database.vocabularyDao()
 
     @Provides
     @Singleton

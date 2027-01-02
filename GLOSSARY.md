@@ -11,11 +11,19 @@ A single calendar day's IELTS English practice set generated locally via AI, con
 _Avoid_: Diary Entry, test paper, worksheet, lesson
 
 **Target Band**:
-The user's chosen IELTS difficulty band (`Band 6.5`, `Band 7.5`, or `Band 8.0`) applied when generating new Daily Quizzes.
+The user's chosen IELTS goal difficulty band (`Band 6.5`, `Band 7.5`, or `Band 8.0`) that serves as the starting level and upper ceiling for per-category adaptive difficulty progression.
 _Avoid_: Level, difficulty tier, grade
 
+**Category Difficulty**:
+The independent adaptive IELTS Band (`Band 5.0` to `Target Band` in `0.5` steps) maintained for each `Question Category`, stepping down when recent scores are low and rising back toward `Target Band` once accuracy is sustained.
+_Avoid_: Skill level, adaptive tier, rating
+
+**Category Score**:
+The per-category accuracy score from a `Daily Quiz` (percentage and correct/total count) used to evaluate progress and drive `Category Difficulty` adjustments.
+_Avoid_: Section grade, sub-score
+
 **Multiple-Choice Question**:
-An IELTS Academic 4-option question (A–D) testing one Question Category, paired with a Traditional Chinese explanation revealed immediately after answering.
+An IELTS Academic 4-option question (A–D) testing one Question Category, paired with a Traditional Chinese explanation and key academic vocabulary revealed immediately after answering.
 _Avoid_: Quiz item, prompt, flashcard
 
 **Question Category**:
@@ -56,6 +64,28 @@ _Avoid_: Score report, daily log, diagnostic sheet
 The longitudinal view of completed Daily Results across selectable windows (recent 7, recent 30, or all quizzes) showing daily score progression, skill-area accuracy deltas, and prioritized areas needing reinforcement.
 _Avoid_: Analytics dashboard, report, insight chart
 
+### Vocabulary & Review
+
+**Vocabulary Bank**:
+The user's personal, local-first lexicon of unfamiliar English words and collocations captured from quizzes or added manually, supporting search, Traditional Chinese definitions, spaced-repetition review, and quiz generation reinforcement.
+_Avoid_: Word list, glossary, dictionary tab, deck
+
+**Vocabulary Entry**:
+A single normalized word or phrase stored in the `Vocabulary Bank` with its part of speech, Traditional Chinese meaning, collocations, source quiz context, `Mastery State`, encounter counters, and next review schedule.
+_Avoid_: Flashcard, vocab card, word record
+
+**Mastery State**:
+A `Vocabulary Entry`'s self-assessed familiarity tier (`Unfamiliar`, `Learning`, or `Mastered`) that is strictly decoupled from multiple-choice answer correctness.
+_Avoid_: Status, proficiency, memory level
+
+**Unfamiliar Mark**:
+An explicit user action flagging a word from an answered `Multiple-Choice Question` or `Quiz History` as not yet known—regardless of whether the question was answered right or wrong—which immediately sets the word to `Unfamiliar` and prevents `Vocabulary` difficulty advancement for that quiz.
+_Avoid_: Bookmark, favorite, flag, star
+
+**Flashcard Review**:
+An offline spaced-repetition practice flow over due `Vocabulary Entry` items with three self-assessment responses (`Again`, `Hard`, and `Good`) that schedule progressive review intervals.
+_Avoid_: Vocab quiz, drill, deck study
+
 ### Reminders & Data Ownership
 
 **Daily Reminder**:
@@ -63,5 +93,5 @@ An optional local notification scheduled at a user-chosen daily time to prompt p
 _Avoid_: Push notification, alarm, nudge
 
 **Local Backup**:
-A versioned, on-device archive of all Daily Quizzes, answers, Translation Evaluations, and non-secret preferences that excludes the user's Gemini API key.
+A versioned, on-device archive of all Daily Quizzes, answers, Translation Evaluations, `Vocabulary Bank` entries, `Category Difficulty` state, and non-secret preferences that excludes the user's Gemini API key.
 _Avoid_: Cloud sync, export dump, snapshot

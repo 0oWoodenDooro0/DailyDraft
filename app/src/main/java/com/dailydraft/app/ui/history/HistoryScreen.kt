@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.QuizHistoryStats
 import com.dailydraft.app.domain.model.TrendWindow
+import com.dailydraft.app.ui.components.AdaptiveDifficultyCard
 import com.dailydraft.app.ui.today.QuizStatusBadge
 import com.dailydraft.app.ui.today.TargetBandBadge
 import com.dailydraft.app.ui.today.VerdictBadge
@@ -86,6 +87,15 @@ fun HistoryScreen(
         ) {
             item(key = "history_stats") {
                 HistoryStatsCard(stats = uiState.stats)
+            }
+            uiState.categoryDifficultySnapshot?.let { snapshot ->
+                item(key = "history_adaptive_difficulty") {
+                    AdaptiveDifficultyCard(
+                        snapshot = snapshot,
+                        title = "Adaptive Difficulty",
+                        subtitle = "Ceiling: ${snapshot.targetBand.label} · Independent Band per category",
+                    )
+                }
             }
             if (uiState.isLoading) {
                 item(key = "history_loading") {

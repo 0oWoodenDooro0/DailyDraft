@@ -27,4 +27,8 @@ data class DailyQuizEntity(
     val createdAt: Long,
     @ColumnInfo(name = "completed_at")
     val completedAt: Long?,
+    @ColumnInfo(name = "category_bands_json", defaultValue = "'{}'")
+    val categoryBandsJson: String = "{}",
+    @ColumnInfo(name = "target_vocabulary_words_json", defaultValue = "'[]'")
+    val targetVocabularyWordsJson: String = "[]",
 )

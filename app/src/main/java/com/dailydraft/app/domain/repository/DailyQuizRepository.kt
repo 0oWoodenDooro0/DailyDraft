@@ -8,6 +8,8 @@ interface DailyQuizRepository {
 
     fun observeByDate(dateKey: String): Flow<DailyQuiz?>
 
+    suspend fun getAll(): List<DailyQuiz>
+
     suspend fun getByDate(dateKey: String): DailyQuiz?
 
     suspend fun upsert(quiz: DailyQuiz)

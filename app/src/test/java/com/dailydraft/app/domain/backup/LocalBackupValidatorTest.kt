@@ -2,8 +2,12 @@ package com.dailydraft.app.domain.backup
 
 import com.dailydraft.app.data.local.mapper.DailyQuizEntityMapper.toDomain
 import com.dailydraft.app.data.local.mapper.DailyQuizEntityMapper.toEntity
+import com.dailydraft.app.domain.model.AdaptiveBand
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DifficultyDelta
 import com.dailydraft.app.domain.model.FocusArea
+import com.dailydraft.app.domain.model.LookupStatus
+import com.dailydraft.app.domain.model.MasteryState
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizSettings
@@ -18,7 +22,7 @@ import org.junit.Test
 
 class LocalBackupValidatorTest {
     @Test
-    fun acceptsValidCompleteV2DocumentAndComputesSummary() {
+    fun acceptsValidCompleteV3DocumentAndComputesSummary() {
         val doc = validDocument()
         val encoded = LocalBackupValidator.encode(doc)
 
@@ -32,8 +36,97 @@ class LocalBackupValidatorTest {
                 dailyQuizCount = 2,
                 completedQuizCount = 1,
                 exportedAtMillis = 1_735_000_000_000L,
+                vocabularyEntryCount = 2,
             ),
             valid.summary,
+        )
+    }
+
+    @Test
+    fun acceptsLegacyV2JsonWithoutV3FieldsAndSetsVocabularyCountToZero() {
+        val base = validDocument().dailyQuizzes.first()
+        val legacyV2Json =
+            """
+            {
+              "schemaVersion": 2,
+              "exportedAtMillis": 1735000000000,
+              "dailyQuizzes": [
+                {
+                  "dateKey": "${base.dateKey}",
+                  "targetBand": "${base.targetBand}",
+                  "questionsJson": ${json.encodeToString(base.questionsJson)},
+                  "translationPromptJson": ${json.encodeToString(base.translationPromptJson)},
+                  "translationAnswer": ${json.encodeToString(base.translationAnswer)},
+                  "translationEvaluationJson": ${json.encodeToString(base.translationEvaluationJson)},
+                  "selfChecked": ${base.selfChecked},
+                  "generationModelId": "${base.generationModelId}",
+                  "createdAt": ${base.createdAt},
+                  "completedAt": ${base.completedAt}
+                }
+              ],
+              "quizSettings": {
+                "targetBand": "BAND_7_5",
+                "quizGeneratorModelId": "${QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID}",
+                "translationEvaluatorModelId": "${QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID}"
+              },
+              "reminderSettings": {
+                "enabled": true,
+                "hour": 21,
+                "minute": 30
+              }
+            }
+            """.trimIndent()
+
+        val parsed = LocalBackupValidator.parseAndValidate(legacyV2Json)
+
+        assertTrue("Expected legacy v2 backup to remain valid, got $parsed", parsed is BackupParseResult.Valid)
+        val valid = parsed as BackupParseResult.Valid
+        assertEquals(LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION, valid.document.schemaVersion)
+        assertEquals(
+            "{}",
+            valid.document.dailyQuizzes
+                .first()
+                .categoryBandsJson,
+        )
+        assertEquals(
+            "[]",
+            valid.document.dailyQuizzes
+                .first()
+                .targetVocabularyWordsJson,
+        )
+        assertEquals(
+            BackupSummary(
+                dailyQuizCount = 1,
+                completedQuizCount = 1,
+                exportedAtMillis = 1_735_000_000_000L,
+                vocabularyEntryCount = 0,
+            ),
+            valid.summary,
+        )
+    }
+
+    @Test
+    fun v2WithValidExtraVocabularyReportsZeroCountAndRejectsCorruptVocabularyOrDifficulty() {
+        val v2WithVocab =
+            validDocument().copy(
+                schemaVersion = LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION,
+            )
+        val validResult = LocalBackupValidator.validate(v2WithVocab)
+        assertTrue(
+            "Expected v2 with valid entries to pass, got $validResult",
+            validResult is BackupValidationResult.Valid,
+        )
+        assertEquals(0, (validResult as BackupValidationResult.Valid).summary.vocabularyEntryCount)
+
+        assertInvalid(
+            v2WithVocab.copy(
+                vocabularyEntries = listOf(sampleVocabularyEntries().first().copy(intervalDays = 0)),
+            ),
+        )
+        assertInvalid(
+            v2WithVocab.copy(
+                categoryDifficulties = listOf(sampleCategoryDifficulties().first().copy(currentBandTenths = 45)),
+            ),
         )
     }
 
@@ -157,15 +250,15 @@ class LocalBackupValidatorTest {
     }
 
     @Test
-    fun rejectsMissingOrUnsupportedSchemaVersionIncludingV1() {
+    fun rejectsMissingOrUnsupportedSchemaVersionIncludingV1AndV4() {
         assertInvalid(validDocument().copy(schemaVersion = 0))
         assertInvalid(validDocument().copy(schemaVersion = 1))
-        assertInvalid(validDocument().copy(schemaVersion = 3))
+        assertInvalid(validDocument().copy(schemaVersion = 4))
 
         val missingSchemaJson =
             LocalBackupValidator
                 .encode(validDocument())
-                .replace(Regex(""""schemaVersion":\s*2,\s*"""), "")
+                .replace(Regex(""""schemaVersion":\s*3,\s*"""), "")
         assertTrue(LocalBackupValidator.parseAndValidate(missingSchemaJson) is BackupParseResult.Invalid)
     }
 
@@ -331,6 +424,105 @@ class LocalBackupValidatorTest {
         }
     }
 
+    @Test
+    fun rejectsInvalidCategoryBandsAndTargetVocabularyJsonOnQuiz() {
+        val base = validDocument()
+        val quiz = base.dailyQuizzes.first()
+
+        val badCategoryBands =
+            listOf(
+                "",
+                "{bad",
+                "[]",
+                "null",
+                """{"LISTENING":6.5}""",
+                """{"VOCABULARY":4.5}""",
+                """{"VOCABULARY":8.5}""",
+                """{"VOCABULARY":6.3}""",
+                """{"VOCABULARY":"6.5"}""",
+                """{"VOCABULARY":null}""",
+                """{"VOCABULARY":true}""",
+            )
+        for (payload in badCategoryBands) {
+            assertInvalid(base.copy(dailyQuizzes = listOf(quiz.copy(categoryBandsJson = payload))))
+        }
+
+        val badTargetVocab =
+            listOf(
+                "",
+                "[bad",
+                "{}",
+                "null",
+                "[123]",
+                "[null]",
+                """["  "]""",
+                """["ubiquitous", ""]""",
+            )
+        for (payload in badTargetVocab) {
+            assertInvalid(base.copy(dailyQuizzes = listOf(quiz.copy(targetVocabularyWordsJson = payload))))
+        }
+    }
+
+    @Test
+    fun rejectsInvalidVocabularyEntriesInV3Backup() {
+        val base = validDocument()
+        val entry = sampleVocabularyEntries().first()
+
+        val invalidEntryLists =
+            listOf(
+                listOf(entry.copy(normalizedWord = "")),
+                listOf(entry.copy(normalizedWord = "Ubiquitous")),
+                listOf(entry.copy(normalizedWord = " ubiquitous ")),
+                listOf(entry.copy(normalizedWord = "ubiquitous!")),
+                listOf(entry, entry.copy(displayWord = "Duplicate")),
+                listOf(entry.copy(displayWord = "   ")),
+                listOf(entry.copy(sourceDateKey = "2026-02-30")),
+                listOf(entry.copy(sourceQuestionIndex = -1)),
+                listOf(entry.copy(sourceQuestionIndex = 10)),
+                listOf(entry.copy(masteryState = "FLUENT")),
+                listOf(entry.copy(lookupStatus = "UNKNOWN")),
+                listOf(entry.copy(intervalDays = 0)),
+                listOf(entry.copy(intervalDays = -3)),
+                listOf(entry.copy(nextReviewDate = "2026-13-01")),
+                listOf(entry.copy(nextReviewDate = "not-a-date")),
+                listOf(entry.copy(unfamiliarMarkCount = -1)),
+                listOf(entry.copy(contextEncounterCount = -1)),
+                listOf(entry.copy(contextCorrectCount = -1)),
+                listOf(entry.copy(contextEncounterCount = 2, contextCorrectCount = 3)),
+                listOf(entry.copy(createdAt = -1L)),
+                listOf(entry.copy(updatedAt = -1L)),
+                listOf(entry.copy(lastReviewedAt = -1L)),
+            )
+
+        for (badList in invalidEntryLists) {
+            assertInvalid(base.copy(vocabularyEntries = badList))
+        }
+    }
+
+    @Test
+    fun rejectsInvalidCategoryDifficultiesInV3Backup() {
+        val base = validDocument()
+        val diff = sampleCategoryDifficulties().first()
+
+        val invalidDifficultyLists =
+            listOf(
+                listOf(diff.copy(category = "WRITING")),
+                listOf(diff, diff.copy(currentBandTenths = 70)),
+                listOf(diff.copy(currentBandTenths = 45)),
+                listOf(diff.copy(currentBandTenths = 85)),
+                listOf(diff.copy(currentBandTenths = 63)),
+                listOf(diff.copy(consecutiveHighScoreCount = -1)),
+                listOf(diff.copy(lastScorePercent = -1)),
+                listOf(diff.copy(lastScorePercent = 101)),
+                listOf(diff.copy(lastDelta = "JUMPED")),
+                listOf(diff.copy(updatedAt = -1L)),
+            )
+
+        for (badList in invalidDifficultyLists) {
+            assertInvalid(base.copy(categoryDifficulties = badList))
+        }
+    }
+
     private fun List<McqQuestion>.replaceFirst(transform: (McqQuestion) -> McqQuestion): List<McqQuestion> =
         listOf(transform(first())) + drop(1)
 
@@ -378,6 +570,86 @@ class LocalBackupValidatorTest {
                 modelId = QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID,
             )
 
+        fun sampleVocabularyEntries(): List<BackupVocabularyEntry> =
+            listOf(
+                BackupVocabularyEntry(
+                    normalizedWord = "ubiquitous",
+                    displayWord = "Ubiquitous",
+                    partOfSpeech = "adj.",
+                    meaningZh = "無所不在的",
+                    collocationOrExample = "ubiquitous technology",
+                    sourceDateKey = "2026-12-28",
+                    sourceQuestionIndex = 0,
+                    sourceContextSentence = "Smartphones have become ubiquitous in urban life.",
+                    masteryState = MasteryState.UNFAMILIAR.name,
+                    lookupStatus = LookupStatus.READY.name,
+                    intervalDays = 1,
+                    nextReviewDate = "2026-12-29",
+                    unfamiliarMarkCount = 2,
+                    contextEncounterCount = 3,
+                    contextCorrectCount = 2,
+                    createdAt = 1_734_900_100_000L,
+                    updatedAt = 1_734_990_000_000L,
+                    lastReviewedAt = null,
+                ),
+                BackupVocabularyEntry(
+                    normalizedWord = "mitigate",
+                    displayWord = "mitigate",
+                    partOfSpeech = "",
+                    meaningZh = "",
+                    collocationOrExample = "",
+                    sourceDateKey = null,
+                    sourceQuestionIndex = null,
+                    sourceContextSentence = null,
+                    masteryState = MasteryState.LEARNING.name,
+                    lookupStatus = LookupStatus.PENDING.name,
+                    intervalDays = 3,
+                    nextReviewDate = "2027-01-01",
+                    unfamiliarMarkCount = 1,
+                    contextEncounterCount = 0,
+                    contextCorrectCount = 0,
+                    createdAt = 1_734_950_000_000L,
+                    updatedAt = 1_734_980_000_000L,
+                    lastReviewedAt = 1_734_980_000_000L,
+                ),
+            )
+
+        fun sampleCategoryDifficulties(): List<BackupCategoryDifficulty> =
+            listOf(
+                BackupCategoryDifficulty(
+                    category = QuestionCategory.VOCABULARY.name,
+                    currentBandTenths = AdaptiveBand.BAND_6_5.tenths,
+                    consecutiveHighScoreCount = 1,
+                    lastScorePercent = 100,
+                    lastDelta = DifficultyDelta.HELD.name,
+                    updatedAt = 1_734_900_600_000L,
+                ),
+                BackupCategoryDifficulty(
+                    category = QuestionCategory.GRAMMAR.name,
+                    currentBandTenths = AdaptiveBand.BAND_7_0.tenths,
+                    consecutiveHighScoreCount = 0,
+                    lastScorePercent = 50,
+                    lastDelta = DifficultyDelta.STEPPED_DOWN.name,
+                    updatedAt = 1_734_900_600_000L,
+                ),
+                BackupCategoryDifficulty(
+                    category = QuestionCategory.PARAPHRASING.name,
+                    currentBandTenths = AdaptiveBand.BAND_7_5.tenths,
+                    consecutiveHighScoreCount = 0,
+                    lastScorePercent = null,
+                    lastDelta = DifficultyDelta.HELD.name,
+                    updatedAt = 1_734_900_600_000L,
+                ),
+                BackupCategoryDifficulty(
+                    category = QuestionCategory.READING.name,
+                    currentBandTenths = AdaptiveBand.BAND_7_5.tenths,
+                    consecutiveHighScoreCount = 0,
+                    lastScorePercent = 100,
+                    lastDelta = DifficultyDelta.STEPPED_UP.name,
+                    updatedAt = 1_734_900_600_000L,
+                ),
+            )
+
         fun validDocument(): LocalBackupDocument =
             LocalBackupDocument(
                 schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
@@ -395,6 +667,8 @@ class LocalBackupValidatorTest {
                             generationModelId = QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
                             createdAt = 1_734_900_000_000L,
                             completedAt = 1_734_900_600_000L,
+                            categoryBandsJson = """{"VOCABULARY":6.5,"GRAMMAR":7.5,"PARAPHRASING":7.5,"READING":7.0}""",
+                            targetVocabularyWordsJson = """["ubiquitous","mitigate"]""",
                         ),
                         BackupDailyQuiz(
                             dateKey = "2026-12-29",
@@ -407,6 +681,8 @@ class LocalBackupValidatorTest {
                             generationModelId = QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
                             createdAt = 1_734_986_400_000L,
                             completedAt = null,
+                            categoryBandsJson = "{}",
+                            targetVocabularyWordsJson = "[]",
                         ),
                     ),
                 quizSettings =
@@ -421,6 +697,8 @@ class LocalBackupValidatorTest {
                         hour = 21,
                         minute = 30,
                     ),
+                vocabularyEntries = sampleVocabularyEntries(),
+                categoryDifficulties = sampleCategoryDifficulties(),
             )
     }
 }

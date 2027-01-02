@@ -44,7 +44,8 @@ internal fun DataAndBackupCard(
             SettingsCardHeader(icon = Icons.Outlined.Backup, title = "Local Backup")
             Text(
                 text =
-                    "Export all daily IELTS quizzes, quiz preferences, and reminder settings as JSON. " +
+                    "Export all daily IELTS quizzes, vocabulary bank entries, adaptive difficulty levels, " +
+                        "quiz preferences, and reminder settings as JSON. " +
                         "Your Gemini API key is never included in backups.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -148,12 +149,17 @@ internal fun RestoreConfirmationDialog(
                             text = "Completed quizzes: ${summary.completedQuizCount}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Text(
+                            text = "Vocabulary entries: ${summary.vocabularyEntryCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                 Text(
                     text =
-                        "All existing quiz data will be replaced atomically. " +
-                            "Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
+                        "All existing quiz, vocabulary bank, and adaptive difficulty data will be " +
+                            "replaced atomically. Your Gemini API key is NOT included in backups and " +
+                            "will remain unchanged on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

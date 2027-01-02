@@ -1,9 +1,13 @@
 package com.dailydraft.app.ui.history
 
+import com.dailydraft.app.domain.model.AdaptiveBand
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DifficultyDelta
 import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.SkillPillar
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
@@ -11,7 +15,9 @@ import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.model.TrendDirection
 import com.dailydraft.app.domain.model.TrendWindow
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -38,12 +44,24 @@ class HistoryViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val fixedClock = Clock.fixed(Instant.parse("2027-01-03T08:00:00Z"), ZoneId.of("UTC"))
     private lateinit var repository: FakeDailyQuizRepository
+    private lateinit var difficultyRepository: FakeCategoryDifficultyRepository
+    private lateinit var quizSettingsRepository: FakeQuizSettingsRepository
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         repository = FakeDailyQuizRepository()
+        difficultyRepository = FakeCategoryDifficultyRepository()
+        quizSettingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_7_5))
     }
+
+    private fun createViewModel(): HistoryViewModel =
+        HistoryViewModel(
+            dailyQuizRepository = repository,
+            categoryDifficultyRepository = difficultyRepository,
+            quizSettingsRepository = quizSettingsRepository,
+            clock = fixedClock,
+        )
 
     @After
     fun tearDown() {
@@ -53,7 +71,7 @@ class HistoryViewModelTest {
     @Test
     fun emptyHistoryReturnsZeroStatsAndEmptyList() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             runCurrent()
 
             val state = vm.uiState.value
@@ -76,7 +94,7 @@ class HistoryViewModelTest {
     @Test
     fun singleCompletedQuizProducesSinglePointWithInsufficientDeltaData() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             repository.setQuizzes(
                 listOf(
                     sampleQuiz(
@@ -103,7 +121,7 @@ class HistoryViewModelTest {
     @Test
     fun switchingTrendWindowRecomputesReportAndReactsToQuizUpdates() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             val tenQuizzes =
                 (1..10).map { day ->
                     val dateKey = "2026-12-%02d".format(day)
@@ -166,7 +184,7 @@ class HistoryViewModelTest {
     @Test
     fun legacyQuizzesFallbackToCategoryAndPillarWeaknesses() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             val legacyQuiz =
                 sampleQuiz(
                     dateKey = "2027-01-01",
@@ -194,7 +212,7 @@ class HistoryViewModelTest {
     @Test
     fun exposesPriorityWeaknessesAndMapsCompletedQuizLabelsOnly() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             val taggedWithWeaknesses =
                 DailyQuiz(
                     dateKey = "2027-01-01",
@@ -297,7 +315,7 @@ class HistoryViewModelTest {
     @Test
     fun emitsReverseChronologicalQuizzesAndAccurateStats() =
         runTest {
-            val vm = HistoryViewModel(repository, fixedClock)
+            val vm = createViewModel()
             runCurrent()
 
             val quizDay1 =
@@ -335,6 +353,45 @@ class HistoryViewModelTest {
             assertEquals(2, state.stats.completedQuizCount)
             assertEquals(70, state.stats.mcqAccuracyPercent)
             assertEquals(50, state.stats.translationPassRatePercent)
+        }
+
+    @Test
+    fun derivesAdaptiveSnapshotFromHistoryWhenDifficultyTableIsEmptyAndUsesPersistedWhenPresent() =
+        runTest {
+            val vm = createViewModel()
+            repository.setQuizzes(
+                listOf(
+                    sampleQuiz(
+                        dateKey = "2027-01-02",
+                        correctCount = 2,
+                        verdict = TranslationVerdict.NEEDS_WORK,
+                        completedAt = 2_000L,
+                    ),
+                ),
+            )
+            runCurrent()
+
+            val replayed = vm.uiState.value.categoryDifficultySnapshot!!
+            assertEquals(AdaptiveBand.BAND_7_0, replayed.bandFor(QuestionCategory.VOCABULARY))
+            assertEquals(DifficultyDelta.STEPPED_DOWN, replayed.categories[QuestionCategory.VOCABULARY]?.lastDelta)
+            // Mean = (7.0 + 7.5 + 7.5 + 7.5) / 4 = 7.375; NEEDS_WORK (-0.5) = 6.875 -> rounded to 7.0
+            assertEquals(AdaptiveBand.BAND_7_0, replayed.translationBand)
+
+            difficultyRepository.upsertAll(
+                listOf(
+                    CategoryDifficulty(
+                        category = QuestionCategory.VOCABULARY,
+                        currentBand = AdaptiveBand.BAND_5_5,
+                        lastScorePercent = 20,
+                        lastDelta = DifficultyDelta.STEPPED_DOWN,
+                        updatedAt = 3_000L,
+                    ),
+                ),
+            )
+            runCurrent()
+
+            val persisted = vm.uiState.value.categoryDifficultySnapshot!!
+            assertEquals(AdaptiveBand.BAND_5_5, persisted.bandFor(QuestionCategory.VOCABULARY))
         }
 
     private fun sampleQuiz(
@@ -398,6 +455,8 @@ class HistoryViewModelTest {
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> =
             state.map { list -> list.firstOrNull { it.dateKey == dateKey } }
 
+        override suspend fun getAll(): List<DailyQuiz> = state.value.sortedByDescending { it.dateKey }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value.firstOrNull { it.dateKey == dateKey }
 
         override suspend fun upsert(quiz: DailyQuiz) {
@@ -406,6 +465,38 @@ class HistoryViewModelTest {
 
         override suspend fun deleteByDate(dateKey: String) {
             state.value = state.value.filterNot { it.dateKey == dateKey }
+        }
+    }
+
+    private class FakeCategoryDifficultyRepository : CategoryDifficultyRepository {
+        private val state = MutableStateFlow<List<CategoryDifficulty>>(emptyList())
+
+        override fun observeAll(): Flow<List<CategoryDifficulty>> = state
+
+        override suspend fun getAll(): List<CategoryDifficulty> = state.value
+
+        override suspend fun upsertAll(difficulties: List<CategoryDifficulty>) {
+            val merged = state.value.associateBy { it.category }.toMutableMap()
+            difficulties.forEach { merged[it.category] = it }
+            state.value = merged.values.sortedBy { it.category.ordinal }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyList()
+        }
+    }
+
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
+        private val flow = MutableStateFlow(initial)
+
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
+
+        override fun getQuizSettings(): QuizSettings = flow.value
+
+        override fun saveQuizSettings(settings: QuizSettings) {
+            flow.value = settings
         }
     }
 }

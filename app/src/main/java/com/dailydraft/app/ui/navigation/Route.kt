@@ -7,6 +7,9 @@ sealed interface Route {
     data object Today : Route
 
     @Serializable
+    data object Vocab : Route
+
+    @Serializable
     data object History : Route
 
     @Serializable
