@@ -169,7 +169,7 @@ private fun PerfectScoreBanner() {
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "All clear today",
+                    text = "All clear",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
@@ -185,7 +185,7 @@ private fun PerfectScoreBanner() {
 private fun DailyWeaknessesSection(weaknesses: List<DailyWeaknessItem>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Today's focus areas",
+            text = "Focus areas to review",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
