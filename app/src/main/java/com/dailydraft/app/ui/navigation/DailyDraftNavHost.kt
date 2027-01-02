@@ -1,5 +1,8 @@
 package com.dailydraft.app.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -57,6 +60,7 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
                 DailyDraftBottomBar(
@@ -71,7 +75,11 @@ fun DailyDraftNavHost(modifier: Modifier = Modifier) {
         NavHost(
             navController = navController,
             startDestination = Route.Today,
-            modifier = Modifier.padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
         ) {
             dailyDraftNavGraph(navController = navController)
         }
