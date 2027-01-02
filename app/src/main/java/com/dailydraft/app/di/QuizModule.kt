@@ -1,0 +1,45 @@
+package com.dailydraft.app.di
+
+import com.dailydraft.app.data.remote.GeminiQuizClient
+import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.DailyQuizRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
+import com.dailydraft.app.domain.review.TransactionRunner
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import java.time.Clock
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class QuizModule {
+    @Binds
+    @Singleton
+    abstract fun bindQuizAiClient(impl: GeminiQuizClient): QuizAiClient
+
+    companion object {
+        @Provides
+        @Singleton
+        fun provideDailyQuizCoordinator(
+            dailyQuizRepository: DailyQuizRepository,
+            quizSettingsRepository: QuizSettingsRepository,
+            apiKeyStore: ApiKeyStore,
+            quizAiClient: QuizAiClient,
+            transactionRunner: TransactionRunner,
+            clock: Clock,
+        ): DailyQuizCoordinator =
+            DailyQuizCoordinator(
+                dailyQuizRepository = dailyQuizRepository,
+                quizSettingsRepository = quizSettingsRepository,
+                apiKeyStore = apiKeyStore,
+                quizAiClient = quizAiClient,
+                transactionRunner = transactionRunner,
+                clock = clock,
+            )
+    }
+}
