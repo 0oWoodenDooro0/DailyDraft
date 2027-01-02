@@ -577,6 +577,41 @@ class GeminiQuizClientTest {
             }.toString(),
         )
 
+    @Test
+    fun allGeminiResponseSchemasAvoidBoundedObjectArrays() {
+        val schemas =
+            mapOf(
+                "QUIZ_GENERATION_SCHEMA" to GeminiQuizPromptsAndSchemas.QUIZ_GENERATION_SCHEMA,
+                "TRANSLATION_EVAL_SCHEMA" to GeminiQuizPromptsAndSchemas.TRANSLATION_EVAL_SCHEMA,
+                "VOCABULARY_LOOKUP_SCHEMA" to GeminiQuizPromptsAndSchemas.VOCABULARY_LOOKUP_SCHEMA,
+                "CONNECTION_PROBE_SCHEMA" to GeminiQuizPromptsAndSchemas.CONNECTION_PROBE_SCHEMA,
+            )
+
+        schemas.forEach { (name, schema) ->
+            assertNoBoundedObjectArrays(path = name, node = schema)
+        }
+    }
+
+    private fun assertNoBoundedObjectArrays(
+        path: String,
+        node: JsonObject,
+    ) {
+        val type = node["type"]?.jsonPrimitive?.content
+        if (type == "ARRAY") {
+            val itemNode = node["items"]?.jsonObject
+            if (itemNode?.get("type")?.jsonPrimitive?.content == "OBJECT") {
+                assertNull("$path must not set minItems on an OBJECT array (Gemini FSM limit)", node["minItems"])
+                assertNull("$path must not set maxItems on an OBJECT array (Gemini FSM limit)", node["maxItems"])
+            }
+            if (itemNode != null) {
+                assertNoBoundedObjectArrays("$path[]", itemNode)
+            }
+        }
+        node["properties"]?.jsonObject?.forEach { (key, child) ->
+            assertNoBoundedObjectArrays("$path.$key", child.jsonObject)
+        }
+    }
+
     private fun lookupEntryJson(
         word: String,
         partOfSpeech: String,
