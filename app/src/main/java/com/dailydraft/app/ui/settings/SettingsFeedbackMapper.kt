@@ -1,5 +1,6 @@
 package com.dailydraft.app.ui.settings
 
+import com.dailydraft.app.domain.backup.BackupSummary
 import com.dailydraft.app.domain.backup.RestoreOutcome
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
@@ -81,15 +82,30 @@ internal suspend fun probeConfiguredModels(
     }
 }
 
+internal fun exportSuccessFeedback(summary: BackupSummary): SettingsFeedback {
+    val quizCount = summary.dailyQuizCount
+    val quizLabel = if (quizCount == 1) "daily quiz" else "daily quizzes"
+    val vocabCount = summary.vocabularyEntryCount
+    val vocabLabel = if (vocabCount == 1) "vocabulary entry" else "vocabulary entries"
+    return SettingsFeedback(
+        message =
+            "Exported $quizCount $quizLabel (${summary.completedQuizCount} completed) " +
+                "and $vocabCount $vocabLabel. Your Gemini API key was excluded for safety.",
+        tone = FeedbackTone.SUCCESS,
+    )
+}
+
 internal fun restoreOutcomeFeedback(outcome: RestoreOutcome): SettingsFeedback =
     when (outcome) {
         is RestoreOutcome.Success -> {
-            val count = outcome.summary.dailyQuizCount
-            val label = if (count == 1) "daily quiz" else "daily quizzes"
+            val quizCount = outcome.summary.dailyQuizCount
+            val quizLabel = if (quizCount == 1) "daily quiz" else "daily quizzes"
+            val vocabCount = outcome.summary.vocabularyEntryCount
+            val vocabLabel = if (vocabCount == 1) "vocabulary entry" else "vocabulary entries"
             SettingsFeedback(
                 message =
-                    "Restored $count $label (${outcome.summary.completedQuizCount} completed). " +
-                        "Your existing API key was kept unchanged.",
+                    "Restored $quizCount $quizLabel (${outcome.summary.completedQuizCount} completed) " +
+                        "and $vocabCount $vocabLabel. Your existing API key was kept unchanged.",
                 tone = FeedbackTone.SUCCESS,
             )
         }

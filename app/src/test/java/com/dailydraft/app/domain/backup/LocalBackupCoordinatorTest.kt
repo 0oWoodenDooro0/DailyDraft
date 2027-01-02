@@ -29,12 +29,17 @@ class LocalBackupCoordinatorTest {
     }
 
     @Test
-    fun exportBackupJsonIncludesQuizzesAndSettingsWithoutAnyApiKeyField() =
+    fun exportBackupJsonIncludesQuizzesVocabularyDifficultyAndSettingsWithoutAnyApiKeyField() =
         runTest {
             val validDoc = LocalBackupValidatorTest.validDocument()
             val harness =
                 Harness(
-                    initialSnapshot = BackupDatabaseSnapshot(validDoc.dailyQuizzes),
+                    initialSnapshot =
+                        BackupDatabaseSnapshot(
+                            dailyQuizzes = validDoc.dailyQuizzes,
+                            vocabularyEntries = validDoc.vocabularyEntries,
+                            categoryDifficulties = validDoc.categoryDifficulties,
+                        ),
                     quizSettings =
                         QuizSettings(
                             targetBand = TargetBand.BAND_8_0,
@@ -63,6 +68,9 @@ class LocalBackupCoordinatorTest {
             )
             assertEquals(BackupReminderSettings(enabled = true, hour = 20, minute = 45), doc.reminderSettings)
             assertEquals(2, doc.dailyQuizzes.size)
+            assertEquals(validDoc.vocabularyEntries, doc.vocabularyEntries)
+            assertEquals(validDoc.categoryDifficulties, doc.categoryDifficulties)
+            assertEquals(2, parsed.summary.vocabularyEntryCount)
         }
 
     @Test
@@ -90,6 +98,7 @@ class LocalBackupCoordinatorTest {
             val summary = (outcome as RestoreOutcome.Success).summary
             assertEquals(2, summary.dailyQuizCount)
             assertEquals(1, summary.completedQuizCount)
+            assertEquals(2, summary.vocabularyEntryCount)
             assertEquals(1, harness.store.replaceCalls)
             assertEquals(
                 QuizSettings(TargetBand.BAND_8_0, "restored-gen", "restored-eval"),
@@ -222,7 +231,12 @@ class LocalBackupCoordinatorTest {
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
             throwOnReplace?.let { throw it }
-            snapshot = BackupDatabaseSnapshot(document.dailyQuizzes)
+            snapshot =
+                BackupDatabaseSnapshot(
+                    dailyQuizzes = document.dailyQuizzes,
+                    vocabularyEntries = document.vocabularyEntries,
+                    categoryDifficulties = document.categoryDifficulties,
+                )
         }
     }
 

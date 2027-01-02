@@ -392,20 +392,23 @@ class SettingsViewModel
                 val feedback =
                     try {
                         val content = backupServices.coordinator.exportBackupJson()
-                        backupServices.documentIo.writeText(uriString, content).fold(
-                            onSuccess = {
-                                SettingsFeedback(
-                                    message = "Local backup exported. Your Gemini API key was excluded for safety.",
-                                    tone = FeedbackTone.SUCCESS,
+                        when (val parsed = backupServices.coordinator.prepareRestore(content)) {
+                            is BackupParseResult.Invalid -> {
+                                SettingsFeedback(message = parsed.errorMessage, tone = FeedbackTone.ERROR)
+                            }
+
+                            is BackupParseResult.Valid -> {
+                                backupServices.documentIo.writeText(uriString, content).fold(
+                                    onSuccess = { exportSuccessFeedback(parsed.summary) },
+                                    onFailure = { error ->
+                                        SettingsFeedback(
+                                            message = error.message ?: "Could not export backup.",
+                                            tone = FeedbackTone.ERROR,
+                                        )
+                                    },
                                 )
-                            },
-                            onFailure = { error ->
-                                SettingsFeedback(
-                                    message = error.message ?: "Could not export backup.",
-                                    tone = FeedbackTone.ERROR,
-                                )
-                            },
-                        )
+                            }
+                        }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (e: Exception) {

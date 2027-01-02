@@ -23,6 +23,11 @@ object LocalBackupValidator {
         }
 
     private val validTargetBands = TargetBand.entries.map { it.name }.toSet()
+    private val supportedSchemaVersions =
+        setOf(
+            LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION,
+            LocalBackupDocument.CURRENT_SCHEMA_VERSION,
+        )
     private val dateKeyRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
     fun encode(document: LocalBackupDocument): String = json.encodeToString(document)
@@ -49,21 +54,35 @@ object LocalBackupValidator {
 
     fun validate(document: LocalBackupDocument): BackupValidationResult {
         val validationError =
-            if (document.schemaVersion != LocalBackupDocument.CURRENT_SCHEMA_VERSION) {
-                "Unsupported backup schema version: ${document.schemaVersion}. Expected ${LocalBackupDocument.CURRENT_SCHEMA_VERSION}."
+            if (document.schemaVersion !in supportedSchemaVersions) {
+                "Unsupported backup schema version: ${document.schemaVersion}. " +
+                    "Expected ${LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION} or " +
+                    "${LocalBackupDocument.CURRENT_SCHEMA_VERSION}."
             } else {
                 validateQuizSettings(document.quizSettings)
                     ?: validateReminderSettings(document.reminderSettings)
                     ?: validateDailyQuizzes(document.dailyQuizzes)
+                    ?: LocalBackupEntryValidators.validateVocabularyEntries(
+                        entries = document.vocabularyEntries,
+                        isValidDateKey = ::isValidDateKey,
+                    )
+                    ?: LocalBackupEntryValidators.validateCategoryDifficulties(document.categoryDifficulties)
             }
         if (validationError != null) {
             return BackupValidationResult.Invalid(validationError)
         }
+        val vocabularyEntryCount =
+            if (document.schemaVersion == LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION) {
+                0
+            } else {
+                document.vocabularyEntries.size
+            }
         return BackupValidationResult.Valid(
             BackupSummary(
                 dailyQuizCount = document.dailyQuizzes.size,
                 completedQuizCount = document.dailyQuizzes.count { it.completedAt != null },
                 exportedAtMillis = document.exportedAtMillis,
+                vocabularyEntryCount = vocabularyEntryCount,
             ),
         )
     }
@@ -123,7 +142,12 @@ object LocalBackupValidator {
             }
 
             else -> {
-                null
+                LocalBackupEntryValidators.validateCategoryBandsJson(quiz.categoryBandsJson, quiz.dateKey, json)
+                    ?: LocalBackupEntryValidators.validateTargetVocabularyWordsJson(
+                        quiz.targetVocabularyWordsJson,
+                        quiz.dateKey,
+                        json,
+                    )
             }
         }
 

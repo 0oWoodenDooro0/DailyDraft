@@ -9,6 +9,10 @@ import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.repository.EncryptedApiKeyStore
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.EncryptedPayload
+import com.dailydraft.app.domain.model.AdaptiveBand
+import com.dailydraft.app.domain.model.DifficultyDelta
+import com.dailydraft.app.domain.model.LookupStatus
+import com.dailydraft.app.domain.model.MasteryState
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizSettings
@@ -17,6 +21,7 @@ import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.quiz.AdaptiveDifficultyCalculator
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
@@ -41,7 +46,7 @@ import java.time.ZoneId
 import kotlin.random.Random
 
 /**
- * Property-based verification for Local Backup v2 (ADR-0004 & ADR-0005).
+ * Property-based verification for Local Backup v2/v3 (ADR-0004, ADR-0005 & ADR-0007).
  */
 @RunWith(RobolectricTestRunner::class)
 class LocalBackupPropertyTest {
@@ -69,6 +74,8 @@ class LocalBackupPropertyTest {
         store =
             RoomLocalBackupStore(
                 dailyQuizDao = database.dailyQuizDao(),
+                vocabularyDao = database.vocabularyDao(),
+                categoryDifficultyDao = database.categoryDifficultyDao(),
                 transactionRunner = transactionRunner,
                 degradedEventLogger = DegradedEventLogger { _, _ -> },
             )
@@ -88,7 +95,7 @@ class LocalBackupPropertyTest {
     }
 
     @Test
-    fun randomizedV2DatasetsRoundTripExcludeSecretAndRejectMutationsWithoutDbChange() =
+    fun randomizedV3DatasetsRoundTripExcludeSecretAndRejectMutationsWithoutDbChange() =
         runTest {
             val random = Random(SEED)
             val sentinelSecret = "AIzaSySENTINEL_BACKUP_V2_SECRET_987654321"
@@ -150,6 +157,7 @@ class LocalBackupPropertyTest {
                 val parsed = parseResult as BackupParseResult.Valid
                 assertEquals(doc.dailyQuizzes.size, parsed.summary.dailyQuizCount)
                 assertEquals(doc.dailyQuizzes.count { it.completedAt != null }, parsed.summary.completedQuizCount)
+                assertEquals(doc.vocabularyEntries.size, parsed.summary.vocabularyEntryCount)
 
                 // Wipe DB and mutate settings before restoring
                 store.replaceAll(sentinelWipeDocument(trial))
@@ -218,7 +226,88 @@ class LocalBackupPropertyTest {
             }
 
             assertTrue("Expected at least 1 empty dataset", emptyDatasets >= 1)
-            assertTrue("Expected >300 rejected mutations, got $mutationsRejected", mutationsRejected > 300)
+            assertTrue("Expected >500 rejected mutations, got $mutationsRejected", mutationsRejected > 500)
+        }
+
+    @Test
+    fun v2BackupsRestoreWithoutVocabAndDeterministicallyReseedCategoryDifficulty() =
+        runTest {
+            val random = Random(SEED + 1)
+            val quizSettingsRepo = FakeQuizSettingsRepository(QuizSettings(TargetBand.BAND_7_5))
+            val reminderRepo = FakeReminderSettingsRepository(ReminderSettings())
+            val scheduler = RecordingScheduler()
+            val coordinator =
+                LocalBackupCoordinator(
+                    localBackupStore = store,
+                    quizSettingsRepository = quizSettingsRepo,
+                    reminderSettingsRepository = reminderRepo,
+                    dailyReminderScheduler = scheduler,
+                    degradedEventLogger = DegradedEventLogger { _, _ -> },
+                    clock = fixedClock,
+                    zoneId = zoneId,
+                )
+
+            for (trial in 1..20) {
+                val v3Doc = generateValidDocument(random, trial)
+                store.replaceAll(v3Doc)
+
+                val v2Doc =
+                    LocalBackupDocument(
+                        schemaVersion = LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION,
+                        exportedAtMillis = fixedClock.millis(),
+                        dailyQuizzes =
+                            v3Doc.dailyQuizzes.map { q ->
+                                q.copy(categoryBandsJson = "{}", targetVocabularyWordsJson = "[]")
+                            },
+                        quizSettings = v3Doc.quizSettings,
+                        reminderSettings = v3Doc.reminderSettings,
+                    )
+                val v2Json = LocalBackupValidator.encode(v2Doc)
+                val parsed = coordinator.prepareRestore(v2Json)
+                assertTrue("Trial $trial: v2 JSON rejected: $parsed", parsed is BackupParseResult.Valid)
+                assertEquals(0, (parsed as BackupParseResult.Valid).summary.vocabularyEntryCount)
+
+                val outcome = coordinator.confirmRestore(parsed.document)
+                assertTrue("Trial $trial: v2 restore failed: $outcome", outcome is RestoreOutcome.Success)
+
+                val snapshot = store.readSnapshot()
+                assertTrue(
+                    "Trial $trial: expected empty vocabulary after v2 restore",
+                    snapshot.vocabularyEntries.isEmpty(),
+                )
+                val domainQuizzes =
+                    snapshot.dailyQuizzes.map { q ->
+                        com.dailydraft.app.domain.model.DailyQuiz(
+                            dateKey = q.dateKey,
+                            targetBand = TargetBand.valueOf(q.targetBand),
+                            questions = json.decodeFromString(q.questionsJson),
+                            translationPrompt = json.decodeFromString(q.translationPromptJson),
+                            translationAnswer = q.translationAnswer,
+                            translationEvaluation = q.translationEvaluationJson?.let { json.decodeFromString(it) },
+                            selfChecked = q.selfChecked,
+                            generationModelId = q.generationModelId,
+                            createdAt = q.createdAt,
+                            completedAt = q.completedAt,
+                        )
+                    }
+                val expectedDifficulties =
+                    AdaptiveDifficultyCalculator
+                        .replayHistory(
+                            allQuizzes = domainQuizzes,
+                            targetBand = TargetBand.valueOf(v2Doc.quizSettings.targetBand),
+                            updatedAt = v2Doc.exportedAtMillis,
+                        ).map {
+                            BackupCategoryDifficulty(
+                                category = it.category.name,
+                                currentBandTenths = it.currentBand.tenths,
+                                consecutiveHighScoreCount = it.consecutiveHighScoreCount,
+                                lastScorePercent = it.lastScorePercent,
+                                lastDelta = it.lastDelta.name,
+                                updatedAt = it.updatedAt,
+                            )
+                        }.sortedBy { it.category }
+                assertEquals(expectedDifficulties, snapshot.categoryDifficulties)
+            }
         }
 
     private fun generateValidDocument(
@@ -268,6 +357,20 @@ class LocalBackupPropertyTest {
                         null
                     }
                 val createdAt = 1_734_000_000_000L + idx * 86_400_000L
+                val categoryBands =
+                    if (random.nextBoolean()) {
+                        QuestionCategory.entries.associateWith {
+                            AdaptiveBand.entries[random.nextInt(AdaptiveBand.entries.size)].numericValue
+                        }
+                    } else {
+                        emptyMap()
+                    }
+                val targetWords =
+                    if (random.nextBoolean()) {
+                        listOf("ubiquitous", "mitigate").take(random.nextInt(1, 3))
+                    } else {
+                        emptyList()
+                    }
                 BackupDailyQuiz(
                     dateKey = dateKey,
                     targetBand = targetBand.name,
@@ -284,7 +387,54 @@ class LocalBackupPropertyTest {
                         },
                     createdAt = createdAt,
                     completedAt = if (completed) createdAt + 600_000L else null,
+                    categoryBandsJson = json.encodeToString(categoryBands),
+                    targetVocabularyWordsJson = json.encodeToString(targetWords),
                 )
+            }
+
+        val vocabCount = if (trial == 1) 0 else random.nextInt(0, 5)
+        val vocabEntries =
+            (0 until vocabCount).map { idx ->
+                val word = "word$trial$idx"
+                val encounters = random.nextInt(0, 5)
+                val correct = if (encounters == 0) 0 else random.nextInt(0, encounters + 1)
+                BackupVocabularyEntry(
+                    normalizedWord = word,
+                    displayWord = word.replaceFirstChar { it.uppercase() },
+                    partOfSpeech = if (random.nextBoolean()) "adj." else "",
+                    meaningZh = if (random.nextBoolean()) "釋義 $idx" else "",
+                    collocationOrExample = if (random.nextBoolean()) "example $word" else "",
+                    sourceDateKey = if (random.nextBoolean()) baseDate.minusDays(idx.toLong()).toString() else null,
+                    sourceQuestionIndex = if (random.nextBoolean()) random.nextInt(0, 10) else null,
+                    sourceContextSentence = if (random.nextBoolean()) "Context for $word." else null,
+                    masteryState = MasteryState.entries[random.nextInt(MasteryState.entries.size)].name,
+                    lookupStatus = LookupStatus.entries[random.nextInt(LookupStatus.entries.size)].name,
+                    intervalDays = listOf(1, 3, 7, 14, 30)[random.nextInt(5)],
+                    nextReviewDate = baseDate.plusDays(random.nextInt(0, 10).toLong()).toString(),
+                    unfamiliarMarkCount = random.nextInt(0, 5),
+                    contextEncounterCount = encounters,
+                    contextCorrectCount = correct,
+                    createdAt = 1_734_000_000_000L + idx * 1_000L,
+                    updatedAt = 1_734_100_000_000L + idx * 1_000L,
+                    lastReviewedAt = if (random.nextBoolean()) 1_734_100_000_000L else null,
+                )
+            }
+
+        val includeDifficulties = trial != 1 && (quizzes.any { it.completedAt != null } || random.nextBoolean())
+        val categoryDifficulties =
+            if (includeDifficulties) {
+                QuestionCategory.entries.map { category ->
+                    BackupCategoryDifficulty(
+                        category = category.name,
+                        currentBandTenths = AdaptiveBand.entries[random.nextInt(AdaptiveBand.entries.size)].tenths,
+                        consecutiveHighScoreCount = random.nextInt(0, 2),
+                        lastScorePercent = if (random.nextBoolean()) random.nextInt(0, 101) else null,
+                        lastDelta = DifficultyDelta.entries[random.nextInt(DifficultyDelta.entries.size)].name,
+                        updatedAt = fixedClock.millis(),
+                    )
+                }
+            } else {
+                emptyList()
             }
 
         return LocalBackupDocument(
@@ -313,6 +463,8 @@ class LocalBackupPropertyTest {
                     hour = random.nextInt(0, 24),
                     minute = random.nextInt(0, 60),
                 ),
+            vocabularyEntries = vocabEntries,
+            categoryDifficulties = categoryDifficulties,
         )
     }
 
@@ -321,7 +473,7 @@ class LocalBackupPropertyTest {
         random: Random,
     ): List<LocalBackupDocument> {
         val mutations = mutableListOf<LocalBackupDocument>()
-        mutations.add(doc.copy(schemaVersion = if (random.nextBoolean()) 1 else 3))
+        mutations.add(doc.copy(schemaVersion = if (random.nextBoolean()) 1 else 4))
         mutations.add(doc.copy(quizSettings = doc.quizSettings.copy(targetBand = "BAND_9_5")))
         mutations.add(doc.copy(quizSettings = doc.quizSettings.copy(quizGeneratorModelId = "invalid model/id")))
         mutations.add(
@@ -334,6 +486,44 @@ class LocalBackupPropertyTest {
                 doc.copy(dailyQuizzes = listOf(first.copy(dateKey = "2026-02-30")) + doc.dailyQuizzes.drop(1)),
             )
             mutations.add(doc.copy(dailyQuizzes = listOf(first.copy(questionsJson = "[]")) + doc.dailyQuizzes.drop(1)))
+            mutations.add(
+                doc.copy(
+                    dailyQuizzes =
+                        listOf(first.copy(categoryBandsJson = """{"VOCABULARY":4.5}""")) + doc.dailyQuizzes.drop(1),
+                ),
+            )
+            mutations.add(
+                doc.copy(
+                    dailyQuizzes =
+                        listOf(first.copy(targetVocabularyWordsJson = "[123]")) + doc.dailyQuizzes.drop(1),
+                ),
+            )
+        }
+        if (doc.vocabularyEntries.isNotEmpty()) {
+            val firstVocab = doc.vocabularyEntries.first()
+            mutations.add(doc.copy(vocabularyEntries = doc.vocabularyEntries + firstVocab))
+            mutations.add(
+                doc.copy(
+                    vocabularyEntries =
+                        listOf(firstVocab.copy(intervalDays = 0)) + doc.vocabularyEntries.drop(1),
+                ),
+            )
+            mutations.add(
+                doc.copy(
+                    vocabularyEntries =
+                        listOf(firstVocab.copy(masteryState = "INVALID")) + doc.vocabularyEntries.drop(1),
+                ),
+            )
+        }
+        if (doc.categoryDifficulties.isNotEmpty()) {
+            val firstDiff = doc.categoryDifficulties.first()
+            mutations.add(doc.copy(categoryDifficulties = doc.categoryDifficulties + firstDiff))
+            mutations.add(
+                doc.copy(
+                    categoryDifficulties =
+                        listOf(firstDiff.copy(currentBandTenths = 63)) + doc.categoryDifficulties.drop(1),
+                ),
+            )
         }
         return mutations
     }

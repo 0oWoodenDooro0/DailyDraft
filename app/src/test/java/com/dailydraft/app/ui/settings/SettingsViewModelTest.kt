@@ -428,11 +428,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun exportBackupWritesSecretFreeV2JsonAndReportsSuccess() =
+    fun exportBackupWritesSecretFreeV3JsonAndReportsSummaryCounts() =
         runTest {
             apiKeyStore = FakeApiKeyStore("AIzaSySuperSecretSentinel")
             val doc = LocalBackupValidatorTest.validDocument()
-            backupStore.snapshot = BackupDatabaseSnapshot(doc.dailyQuizzes)
+            backupStore.snapshot =
+                BackupDatabaseSnapshot(
+                    dailyQuizzes = doc.dailyQuizzes,
+                    vocabularyEntries = doc.vocabularyEntries,
+                    categoryDifficulties = doc.categoryDifficulties,
+                )
             val viewModel = createViewModel()
 
             viewModel.onBackupAction(BackupAction.ExportJson("content://backup.json"))
@@ -441,11 +446,15 @@ class SettingsViewModelTest {
             val state = viewModel.uiState.value
             assertFalse(state.isBackupBusy)
             assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
+            val message = state.backupFeedback?.message.orEmpty()
+            assertTrue("Expected daily quiz count in '$message'", message.contains("2 daily quizzes"))
+            assertTrue("Expected completed quiz count in '$message'", message.contains("1 completed"))
+            assertTrue("Expected vocabulary count in '$message'", message.contains("2 vocabulary entries"))
             val written = documentIo.written["content://backup.json"]
             assertNotNull(written)
             assertFalse(written!!.contains("AIzaSySuperSecretSentinel"))
             assertFalse(written.contains("apiKey", ignoreCase = true))
-            assertTrue(written.contains("\"schemaVersion\": 2"))
+            assertTrue(written.contains("\"schemaVersion\": 3"))
             assertEquals("dailydraft-backup-2026-12-29.json", viewModel.suggestedBackupFileName())
         }
 
@@ -473,6 +482,7 @@ class SettingsViewModelTest {
             assertNotNull(preview)
             assertEquals(2, preview!!.summary.dailyQuizCount)
             assertEquals(1, preview.summary.completedQuizCount)
+            assertEquals(2, preview.summary.vocabularyEntryCount)
             assertEquals(0, backupStore.replaceCalls)
 
             viewModel.onBackupAction(BackupAction.DismissRestorePreview)
@@ -496,10 +506,52 @@ class SettingsViewModelTest {
             assertTrue(state.hasSavedApiKey)
             assertEquals("AIzaSyKeepMyKey", apiKeyStore.getApiKey())
             assertEquals(FeedbackTone.SUCCESS, state.backupFeedback?.tone)
+            assertTrue(
+                state.backupFeedback
+                    ?.message
+                    .orEmpty()
+                    .contains("2 vocabulary entries"),
+            )
             assertEquals(
                 listOf(ReminderSettings(enabled = true, hour = 18, minute = 45)),
                 reminderScheduler.scheduledNext,
             )
+        }
+
+    @Test
+    fun restoringV2BackupReportsZeroVocabularyEntries() =
+        runTest {
+            val v2Doc =
+                LocalBackupValidatorTest.validDocument().copy(
+                    schemaVersion = LocalBackupDocument.LEGACY_V2_SCHEMA_VERSION,
+                    vocabularyEntries = emptyList(),
+                    categoryDifficulties = emptyList(),
+                )
+            documentIo.readable["content://v2.json"] = LocalBackupValidator.encode(v2Doc)
+            val viewModel = createViewModel()
+
+            viewModel.onBackupAction(BackupAction.SelectFileForRestore("content://v2.json"))
+            advanceUntilIdle()
+            assertEquals(
+                0,
+                viewModel.uiState.value.pendingRestorePreview
+                    ?.summary
+                    ?.vocabularyEntryCount,
+            )
+
+            viewModel.onBackupAction(BackupAction.ConfirmRestore)
+            advanceUntilIdle()
+
+            val message =
+                viewModel.uiState.value.backupFeedback
+                    ?.message
+                    .orEmpty()
+            assertEquals(
+                FeedbackTone.SUCCESS,
+                viewModel.uiState.value.backupFeedback
+                    ?.tone,
+            )
+            assertTrue("Expected zero vocabulary count in '$message'", message.contains("0 vocabulary entries"))
         }
 
     @Test
@@ -607,7 +659,12 @@ class SettingsViewModelTest {
 
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
-            snapshot = BackupDatabaseSnapshot(document.dailyQuizzes)
+            snapshot =
+                BackupDatabaseSnapshot(
+                    dailyQuizzes = document.dailyQuizzes,
+                    vocabularyEntries = document.vocabularyEntries,
+                    categoryDifficulties = document.categoryDifficulties,
+                )
         }
     }
 

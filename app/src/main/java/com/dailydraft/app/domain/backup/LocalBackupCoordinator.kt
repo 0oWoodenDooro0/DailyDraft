@@ -17,8 +17,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Coordinates Local Backup v2 export, pre-restore validation, atomic Replace-All restore,
- * and reminder rescheduling without ever accessing `ApiKeyStore` (ADR-0004, ADR-0005).
+ * Coordinates Local Backup v3 export, pre-restore validation (v2 and v3), atomic Replace-All restore,
+ * and reminder rescheduling without ever accessing `ApiKeyStore` (ADR-0004, ADR-0005, ADR-0007).
  */
 @Singleton
 class LocalBackupCoordinator
@@ -43,6 +43,8 @@ class LocalBackupCoordinator
                     schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
                     exportedAtMillis = clock.millis(),
                     dailyQuizzes = snapshot.dailyQuizzes,
+                    vocabularyEntries = snapshot.vocabularyEntries,
+                    categoryDifficulties = snapshot.categoryDifficulties,
                     quizSettings =
                         BackupQuizSettings(
                             targetBand = quizSettings.targetBand.name,
