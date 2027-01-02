@@ -1,5 +1,9 @@
 package com.dailydraft.app.domain.backup
 
+import com.dailydraft.app.data.local.mapper.DailyQuizEntityMapper.toDomain
+import com.dailydraft.app.data.local.mapper.DailyQuizEntityMapper.toEntity
+import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizSettings
@@ -61,6 +65,76 @@ class LocalBackupValidatorTest {
             BackupSummary(dailyQuizCount = 0, completedQuizCount = 0, exportedAtMillis = 1_000L),
             (result as BackupParseResult.Valid).summary,
         )
+    }
+
+    @Test
+    fun acceptsLegacyV2BackupWithoutFocusFieldsAndNewV2BackupWithFocusFields() {
+        val legacyQuestionsJson =
+            "[" +
+                (0 until 10).joinToString(",") { idx ->
+                    val cat = if (idx == 0) "VOCABULARY" else "GRAMMAR"
+                    """{"index":$idx,"category":"$cat","stem":"S$idx",""" +
+                        """"options":["A","B","C","D"],"correctOptionIndex":1,"explanationZh":"解$idx"}"""
+                } + "]"
+        val evalModel = QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID
+        val legacyEvalJson =
+            """{"verdict":"CLOSE","feedbackZh":"ok","tipsZh":["tip"],""" +
+                """"referenceTranslations":["Ref."],"evaluatedAt":1000,"modelId":"$evalModel"}"""
+
+        val legacyDoc =
+            validDocument().let { base ->
+                base.copy(
+                    dailyQuizzes =
+                        listOf(
+                            base.dailyQuizzes.first().copy(
+                                questionsJson = legacyQuestionsJson,
+                                translationEvaluationJson = legacyEvalJson,
+                            ),
+                        ),
+                )
+            }
+        val legacyParsed = LocalBackupValidator.parseAndValidate(LocalBackupValidator.encode(legacyDoc))
+        assertTrue("Expected legacy backup to remain valid, got $legacyParsed", legacyParsed is BackupParseResult.Valid)
+
+        val focusQuestions =
+            sampleQuestions(selectedIndexForAll = 0).map { q ->
+                q.copy(focusArea = FocusArea.entriesForCategory(q.category).first())
+            }
+        val focusEval =
+            sampleEvaluation().copy(
+                verdict = TranslationVerdict.CLOSE,
+                weakFocusAreas = listOf(FocusArea.NATURAL_ACADEMIC_PHRASING),
+            )
+        val focusQuiz =
+            DailyQuiz(
+                dateKey = "2026-12-30",
+                targetBand = TargetBand.BAND_7_5,
+                questions = focusQuestions,
+                translationPrompt = samplePrompt(),
+                translationAnswer = "Draft",
+                translationEvaluation = focusEval,
+                selfChecked = false,
+                generationModelId = QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID,
+                createdAt = 1_734_900_000_000L,
+                completedAt = 1_734_900_600_000L,
+            )
+        val roundTripped = focusQuiz.toEntity().toDomain()
+        assertEquals(focusQuiz, roundTripped)
+
+        val focusDoc =
+            validDocument().let { base ->
+                base.copy(
+                    dailyQuizzes =
+                        listOf(
+                            base.dailyQuizzes.first().copy(
+                                questionsJson = json.encodeToString(focusQuestions),
+                                translationEvaluationJson = json.encodeToString(focusEval),
+                            ),
+                        ),
+                )
+            }
+        val focusParsed = LocalBackupValidator.parseAndValidate(LocalBackupValidator.encode(focusDoc))
+        assertTrue("Expected focus-tagged backup to be valid, got $focusParsed", focusParsed is BackupParseResult.Valid)
     }
 
     @Test

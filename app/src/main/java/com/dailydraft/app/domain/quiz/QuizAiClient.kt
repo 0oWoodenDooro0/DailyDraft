@@ -1,5 +1,6 @@
 package com.dailydraft.app.domain.quiz
 
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.TargetBand
@@ -26,6 +27,7 @@ data class TranslationEvaluationResult(
     val feedbackZh: String,
     val tipsZh: List<String>,
     val referenceTranslations: List<String>,
+    val weakFocusAreas: List<FocusArea> = emptyList(),
 )
 
 interface QuizAiClient {

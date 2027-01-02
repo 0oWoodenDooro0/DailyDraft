@@ -1,5 +1,6 @@
 package com.dailydraft.app.domain.quiz
 
+import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.TranslationVerdict
 import kotlinx.serialization.json.JsonArray
@@ -63,6 +64,53 @@ class TranslationEvalResponseParserTest {
 
             assertTrue(result is QuizAiResult.Success)
             assertEquals(expected, (result as QuizAiResult.Success).value.verdict)
+        }
+    }
+
+    @Test
+    fun parsesDeduplicatedTranslationWeakFocusAreasAndFiltersInvalidTokens() {
+        val payload =
+            buildJsonObject {
+                put("verdict", "CLOSE")
+                put("feedbackZh", "意思大致正確，但措辭可更自然。")
+                put("tipsZh", buildJsonArray { add(JsonPrimitive("可用 urban congestion")) })
+                put("referenceTranslations", buildJsonArray { add(JsonPrimitive("Reference sentence.")) })
+                put(
+                    "weakFocusAreas",
+                    buildJsonArray {
+                        add(JsonPrimitive("NATURAL_ACADEMIC_PHRASING"))
+                        add(JsonPrimitive("COMPLEX_CLAUSES"))
+                        add(JsonPrimitive("UNKNOWN_TOKEN"))
+                        add(JsonPrimitive(123))
+                        add(JsonPrimitive("NATURAL_ACADEMIC_PHRASING"))
+                        add(JsonPrimitive("TRANSLATION_GRAMMAR_STRUCTURE"))
+                    },
+                )
+            }
+
+        val result = TranslationEvalResponseParser.parse(wrapInEnvelope(payload.toString()))
+
+        assertTrue(result is QuizAiResult.Success)
+        val evaluation = (result as QuizAiResult.Success).value
+        assertEquals(
+            listOf(FocusArea.NATURAL_ACADEMIC_PHRASING, FocusArea.TRANSLATION_GRAMMAR_STRUCTURE),
+            evaluation.weakFocusAreas,
+        )
+    }
+
+    @Test
+    fun defaultsWeakFocusAreasToEmptyWhenMissingNullOrMalformed() {
+        val payloads =
+            listOf(
+                """{"verdict":"PASS","feedbackZh":"ok","tipsZh":[],"referenceTranslations":["Ref."]}""",
+                """{"verdict":"PASS","feedbackZh":"ok","tipsZh":[],"referenceTranslations":["Ref."],"weakFocusAreas":null}""",
+                """{"verdict":"PASS","feedbackZh":"ok","tipsZh":[],"referenceTranslations":["Ref."],"weakFocusAreas":"bad"}""",
+            )
+
+        payloads.forEach { inner ->
+            val result = TranslationEvalResponseParser.parse(wrapInEnvelope(inner))
+            assertTrue("Expected success for $inner", result is QuizAiResult.Success)
+            assertEquals(emptyList<FocusArea>(), (result as QuizAiResult.Success).value.weakFocusAreas)
         }
     }
 
