@@ -21,4 +21,5 @@ export ANDROID_HOME=/home/user/Android/Sdk
 - **Static analysis (ktlint + detekt)**: `./gradlew ktlintCheck detekt detektDebug`
 - **Targeted unit tests**: `./gradlew testDebugUnitTest --tests "com.dailydraft.app.domain.*"`
 - **Full pre-PR / CI parity**: `./gradlew ktlintCheck detekt detektDebug testDebugUnitTest lintDebug assembleDebug`
+- **Local git hooks (one-time per clone)**: `git config core.hooksPath .githooks`
 - **Compose UI check**: When modifying Compose UI, verify on an Android Emulator via `device_open` + `agent-device` and attach screenshots.
