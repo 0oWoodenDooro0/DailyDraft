@@ -21,7 +21,9 @@ import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.QuizGenerationContext
 import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
 import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
@@ -782,7 +784,7 @@ class SettingsViewModelTest {
         var nextResult: QuizAiResult<Unit> = QuizAiResult.Success(Unit)
 
         override suspend fun generateDailyQuiz(
-            targetBand: TargetBand,
+            context: QuizGenerationContext,
             modelId: String,
             apiKey: String,
         ): QuizAiResult<GeneratedDailyQuiz> = throw NotImplementedError()
@@ -795,6 +797,13 @@ class SettingsViewModelTest {
             modelId: String,
             apiKey: String,
         ): QuizAiResult<TranslationEvaluationResult> = throw NotImplementedError()
+
+        override suspend fun lookupVocabularyWords(
+            words: List<String>,
+            targetBand: TargetBand,
+            modelId: String,
+            apiKey: String,
+        ): QuizAiResult<List<VocabularyLookupItem>> = throw NotImplementedError()
 
         override suspend fun testConnection(
             modelId: String,

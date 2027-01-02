@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
@@ -28,6 +29,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +63,7 @@ private data class VocabActions(
     val onRevealFlashcard: () -> Unit,
     val onRateFlashcard: (com.dailydraft.app.domain.model.FlashcardRating) -> Unit,
     val onExitFlashcardReview: () -> Unit,
+    val onEnrichPendingLookups: () -> Unit,
     val onDismissFeedback: () -> Unit,
     val onOpenQuizDetail: (String) -> Unit,
 )
@@ -87,6 +90,7 @@ fun VocabRoute(
                 onRevealFlashcard = viewModel::onRevealFlashcard,
                 onRateFlashcard = viewModel::onRateFlashcard,
                 onExitFlashcardReview = viewModel::onExitFlashcardReview,
+                onEnrichPendingLookups = viewModel::onEnrichPendingLookups,
                 onDismissFeedback = viewModel::onDismissFeedback,
                 onOpenQuizDetail = onOpenQuizDetail,
             )
@@ -188,7 +192,9 @@ private fun VocabBankListContent(
         item(key = "vocab_summary") {
             VocabSummaryHeader(
                 summary = uiState.summary,
+                isEnrichingPending = uiState.isEnrichingPending,
                 onStartReview = actions.onStartFlashcardReview,
+                onEnrichPendingLookups = actions.onEnrichPendingLookups,
             )
         }
         item(key = "vocab_search") {
@@ -249,7 +255,9 @@ private fun VocabBankListContent(
 @Composable
 private fun VocabSummaryHeader(
     summary: VocabularySummary,
+    isEnrichingPending: Boolean,
     onStartReview: () -> Unit,
+    onEnrichPendingLookups: () -> Unit,
 ) {
     val canStartReview = summary.dueCount > 0 || summary.practiceCandidateCount > 0
     Card(
@@ -289,6 +297,33 @@ private fun VocabSummaryHeader(
                             "Practice Unfamiliar & Learning (${summary.practiceCandidateCount})"
                         }
                     Text(text = label, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            if (summary.pendingLookupCount > 0) {
+                OutlinedButton(
+                    onClick = onEnrichPendingLookups,
+                    enabled = !isEnrichingPending,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isEnrichingPending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    val enrichLabel =
+                        if (isEnrichingPending) {
+                            "補齊中…"
+                        } else {
+                            "補齊待查釋義 (${summary.pendingLookupCount})"
+                        }
+                    Text(text = enrichLabel, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }

@@ -34,6 +34,17 @@ class CategoryDifficultyCoordinator(
             )
         }
 
+    suspend fun getSnapshot(allQuizzes: List<DailyQuiz>? = null): CategoryDifficultySnapshot {
+        val difficulties = categoryDifficultyRepository.getAll()
+        val quizzes = allQuizzes ?: dailyQuizRepository.getAll()
+        val targetBand = quizSettingsRepository.getQuizSettings().targetBand
+        return AdaptiveDifficultyCalculator.buildSnapshot(
+            states = difficulties,
+            allQuizzes = quizzes,
+            targetBand = targetBand,
+        )
+    }
+
     suspend fun ensureInitialized(): List<CategoryDifficulty> =
         transactionRunner.runInTransaction {
             ensureInitializedLocked(quizSettingsRepository.getQuizSettings().targetBand)

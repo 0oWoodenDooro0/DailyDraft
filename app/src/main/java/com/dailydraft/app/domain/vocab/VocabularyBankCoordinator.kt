@@ -2,9 +2,16 @@ package com.dailydraft.app.domain.vocab
 
 import com.dailydraft.app.domain.model.FlashcardRating
 import com.dailydraft.app.domain.model.LookupStatus
+import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.VocabularyCaptureInput
 import com.dailydraft.app.domain.model.VocabularyEntry
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
+import com.dailydraft.app.domain.quiz.VocabularyLookupItem
+import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.VocabularyRepository
+import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.TransactionRunner
 import kotlinx.coroutines.flow.Flow
 import java.time.Clock
@@ -23,9 +30,29 @@ sealed interface VocabularyWriteResult {
     ) : VocabularyWriteResult
 }
 
+sealed interface VocabularyEnrichmentResult {
+    data class Completed(
+        val requestedCount: Int,
+        val enrichedCount: Int,
+        val remainingPendingCount: Int,
+    ) : VocabularyEnrichmentResult
+
+    data object NothingPending : VocabularyEnrichmentResult
+
+    data object MissingApiKey : VocabularyEnrichmentResult
+
+    data class Failed(
+        val error: QuizAiError,
+    ) : VocabularyEnrichmentResult
+}
+
 class VocabularyBankCoordinator(
     private val vocabularyRepository: VocabularyRepository,
     private val transactionRunner: TransactionRunner,
+    private val quizAiClient: QuizAiClient,
+    private val quizSettingsRepository: QuizSettingsRepository,
+    private val apiKeyStore: ApiKeyStore,
+    private val degradedEventLogger: DegradedEventLogger,
     private val clock: Clock,
 ) {
     fun todayDate(): LocalDate = clock.instant().atZone(clock.zone).toLocalDate()
@@ -58,14 +85,18 @@ class VocabularyBankCoordinator(
         editingNormalizedWord: String? = null,
     ): VocabularyWriteResult {
         val normalized = VocabularyWordNormalizer.normalize(input.word) ?: return VocabularyWriteResult.InvalidWord
-        return transactionRunner.runInTransaction {
-            if (editingNormalizedWord != null) {
+        if (editingNormalizedWord != null) {
+            return transactionRunner.runInTransaction {
                 saveEditedEntry(
                     editingNormalizedWord = editingNormalizedWord,
                     normalized = normalized,
                     input = input,
                 )
-            } else {
+            }
+        }
+
+        val initialResult =
+            transactionRunner.runInTransaction {
                 val existing = vocabularyRepository.getByNormalizedWord(normalized.normalizedKey)
                 val saved =
                     VocabularyReviewScheduler.markUnfamiliar(
@@ -77,6 +108,71 @@ class VocabularyBankCoordinator(
                     )
                 vocabularyRepository.upsert(saved)
                 VocabularyWriteResult.Saved(entry = saved, wasExisting = existing != null)
+            }
+
+        val finalEntry =
+            if (initialResult.entry.lookupStatus == LookupStatus.PENDING) {
+                tryAutoLookup(initialResult.entry)
+            } else {
+                initialResult.entry
+            }
+        return initialResult.copy(entry = finalEntry)
+    }
+
+    suspend fun enrichPendingLookups(): VocabularyEnrichmentResult {
+        val pending = vocabularyRepository.getAll().filter { it.lookupStatus == LookupStatus.PENDING }
+        if (pending.isEmpty()) return VocabularyEnrichmentResult.NothingPending
+
+        val apiKey = apiKeyStore.getApiKey()?.trim().orEmpty()
+        if (apiKey.isEmpty()) return VocabularyEnrichmentResult.MissingApiKey
+
+        val settings = quizSettingsRepository.getQuizSettings()
+        val lookupResult =
+            quizAiClient.lookupVocabularyWords(
+                words = pending.map { it.displayWord },
+                targetBand = settings.targetBand,
+                modelId = settings.translationEvaluatorModelId,
+                apiKey = apiKey,
+            )
+
+        return when (lookupResult) {
+            is QuizAiResult.Failure -> {
+                degradedEventLogger.warn(
+                    LOG_TAG,
+                    "status=\"DEGRADED\" component=\"$LOG_TAG\" event=\"vocab_batch_enrich_failed\" " +
+                        "count=\"${pending.size}\" cause=\"${lookupResult.error::class.simpleName}\"",
+                )
+                if (lookupResult.error is QuizAiError.MissingApiKey) {
+                    VocabularyEnrichmentResult.MissingApiKey
+                } else {
+                    VocabularyEnrichmentResult.Failed(lookupResult.error)
+                }
+            }
+
+            is QuizAiResult.Success -> {
+                val itemsByKey =
+                    lookupResult.value
+                        .mapNotNull { item ->
+                            val key = VocabularyWordNormalizer.normalizeKey(item.word) ?: return@mapNotNull null
+                            if (item.meaningZh.isBlank()) return@mapNotNull null
+                            key to item
+                        }.toMap()
+                val enrichedCount = applyBatchEnrichment(pending.map { it.normalizedWord }, itemsByKey)
+                val remainingPendingCount =
+                    vocabularyRepository.getAll().count { it.lookupStatus == LookupStatus.PENDING }
+                if (enrichedCount < pending.size) {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" component=\"$LOG_TAG\" event=\"vocab_batch_enrich_partial\" " +
+                            "requested=\"${pending.size}\" enriched=\"$enrichedCount\" " +
+                            "remaining=\"$remainingPendingCount\"",
+                    )
+                }
+                VocabularyEnrichmentResult.Completed(
+                    requestedCount = pending.size,
+                    enrichedCount = enrichedCount,
+                    remainingPendingCount = remainingPendingCount,
+                )
             }
         }
     }
@@ -175,5 +271,90 @@ class VocabularyBankCoordinator(
             vocabularyRepository.deleteByNormalizedWord(existing.normalizedWord)
         }
         return VocabularyWriteResult.Saved(entry = updated, wasExisting = true)
+    }
+
+    private suspend fun tryAutoLookup(entry: VocabularyEntry): VocabularyEntry {
+        val apiKey = apiKeyStore.getApiKey()?.trim().orEmpty()
+        if (apiKey.isEmpty()) return entry
+
+        val settings = quizSettingsRepository.getQuizSettings()
+        val result =
+            quizAiClient.lookupVocabularyWords(
+                words = listOf(entry.displayWord),
+                targetBand = settings.targetBand,
+                modelId = settings.translationEvaluatorModelId,
+                apiKey = apiKey,
+            )
+        val matched =
+            when (result) {
+                is QuizAiResult.Failure -> {
+                    degradedEventLogger.warn(
+                        LOG_TAG,
+                        "status=\"DEGRADED\" component=\"$LOG_TAG\" event=\"vocab_auto_lookup_failed\" " +
+                            "cause=\"${result.error::class.simpleName}\"",
+                    )
+                    return entry
+                }
+
+                is QuizAiResult.Success -> {
+                    result.value.firstOrNull {
+                        VocabularyWordNormalizer.normalizeKey(it.word) == entry.normalizedWord &&
+                            it.meaningZh.isNotBlank()
+                    }
+                }
+            }
+        if (matched == null) {
+            degradedEventLogger.warn(
+                LOG_TAG,
+                "status=\"DEGRADED\" component=\"$LOG_TAG\" event=\"vocab_auto_lookup_missing_match\"",
+            )
+            return entry
+        }
+        return transactionRunner.runInTransaction {
+            val current =
+                vocabularyRepository.getByNormalizedWord(entry.normalizedWord) ?: return@runInTransaction entry
+            if (current.lookupStatus != LookupStatus.PENDING) return@runInTransaction current
+            val updated = applyLookupItem(current, matched, clock.millis())
+            vocabularyRepository.upsert(updated)
+            updated
+        }
+    }
+
+    private suspend fun applyBatchEnrichment(
+        pendingKeys: List<String>,
+        itemsByKey: Map<String, VocabularyLookupItem>,
+    ): Int {
+        if (itemsByKey.isEmpty()) return 0
+        val nowMillis = clock.millis()
+        return transactionRunner.runInTransaction {
+            val toUpsert = ArrayList<VocabularyEntry>()
+            pendingKeys.forEach { key ->
+                val matched = itemsByKey[key] ?: return@forEach
+                val current = vocabularyRepository.getByNormalizedWord(key) ?: return@forEach
+                if (current.lookupStatus != LookupStatus.PENDING) return@forEach
+                toUpsert.add(applyLookupItem(current, matched, nowMillis))
+            }
+            if (toUpsert.isNotEmpty()) {
+                vocabularyRepository.upsertAll(toUpsert)
+            }
+            toUpsert.size
+        }
+    }
+
+    private fun applyLookupItem(
+        entry: VocabularyEntry,
+        item: VocabularyLookupItem,
+        updatedAt: Long,
+    ): VocabularyEntry =
+        entry.copy(
+            partOfSpeech = entry.partOfSpeech.ifBlank { item.partOfSpeech.trim() },
+            meaningZh = item.meaningZh.trim(),
+            collocationOrExample = entry.collocationOrExample.ifBlank { item.collocationOrExample.trim() },
+            lookupStatus = LookupStatus.READY,
+            updatedAt = updatedAt,
+        )
+
+    private companion object {
+        const val LOG_TAG = "VocabularyBankCoordinator"
     }
 }

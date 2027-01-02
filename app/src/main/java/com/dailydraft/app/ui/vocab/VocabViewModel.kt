@@ -8,6 +8,7 @@ import com.dailydraft.app.domain.model.VocabularyCaptureInput
 import com.dailydraft.app.domain.model.VocabularyEntry
 import com.dailydraft.app.domain.model.VocabularyFilter
 import com.dailydraft.app.domain.vocab.VocabularyBankCoordinator
+import com.dailydraft.app.domain.vocab.VocabularyEnrichmentResult
 import com.dailydraft.app.domain.vocab.VocabularyReviewScheduler
 import com.dailydraft.app.domain.vocab.VocabularyWriteResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -240,6 +241,45 @@ class VocabViewModel
 
         fun onExitFlashcardReview() {
             _uiState.update { it.copy(flashcardSession = null) }
+        }
+
+        fun onEnrichPendingLookups() {
+            if (_uiState.value.isEnrichingPending) return
+            _uiState.update { it.copy(isEnrichingPending = true) }
+            viewModelScope.launch {
+                val message =
+                    when (val result = vocabularyBankCoordinator.enrichPendingLookups()) {
+                        is VocabularyEnrichmentResult.Completed -> {
+                            when {
+                                result.remainingPendingCount == 0 -> {
+                                    "已補齊 ${result.enrichedCount} 筆待查釋義。"
+                                }
+
+                                result.enrichedCount > 0 -> {
+                                    "已補齊 ${result.enrichedCount}/${result.requestedCount} 筆釋義，" +
+                                        "仍有 ${result.remainingPendingCount} 筆待查。"
+                                }
+
+                                else -> {
+                                    "未能補齊釋義，仍有 ${result.remainingPendingCount} 筆待查。"
+                                }
+                            }
+                        }
+
+                        VocabularyEnrichmentResult.NothingPending -> {
+                            "沒有待補查的單字。"
+                        }
+
+                        VocabularyEnrichmentResult.MissingApiKey -> {
+                            "請先在設定中輸入 Gemini API 金鑰再補齊釋義。"
+                        }
+
+                        is VocabularyEnrichmentResult.Failed -> {
+                            "補齊釋義失敗：${result.error.userMessage}"
+                        }
+                    }
+                _uiState.update { it.copy(isEnrichingPending = false, feedbackMessage = message) }
+            }
         }
 
         fun onDismissFeedback() {
