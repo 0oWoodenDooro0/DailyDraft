@@ -3,10 +3,12 @@ package com.dailydraft.app.ui.today
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DailyResultSummary
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizLoadResult
 import com.dailydraft.app.domain.quiz.TranslationSubmitResult
+import com.dailydraft.app.domain.quiz.WeaknessTrendCalculator
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -48,11 +50,22 @@ class TodayViewModel
         private var isDraftDirty = false
         private var hasAppliedInitialQuiz = false
         private var loadJob: Job? = null
+        private var latestAllQuizzes: List<DailyQuiz> = emptyList()
 
         init {
             viewModelScope.launch {
                 quizSettingsRepository.observeQuizSettings().collect { settings ->
                     _uiState.update { it.copy(targetBand = settings.targetBand) }
+                }
+            }
+            viewModelScope.launch {
+                coordinator.observeAllQuizzes().collect { allQuizzes ->
+                    latestAllQuizzes = allQuizzes
+                    _uiState.update { state ->
+                        state.copy(
+                            dailyResultSummary = computeDailySummary(state.quiz, allQuizzes),
+                        )
+                    }
                 }
             }
             viewModelScope.launch {
@@ -64,6 +77,7 @@ class TodayViewModel
                             state.copy(
                                 dateKey = quiz.dateKey,
                                 loadState = TodayLoadState.Ready(quiz),
+                                dailyResultSummary = computeDailySummary(quiz, latestAllQuizzes),
                                 translationDraft = if (isDraftDirty) state.translationDraft else quiz.translationAnswer,
                                 isShowingSummary = if (isInitialCompleted) true else state.isShowingSummary,
                             )
@@ -96,7 +110,13 @@ class TodayViewModel
                             val isInitialCompleted = !hasAppliedInitialQuiz && result.quiz.isCompleted
                             hasAppliedInitialQuiz = true
                             _uiState.update { state ->
-                                applyReadyQuiz(state, result.quiz, isInitialCompleted, isDraftDirty)
+                                applyReadyQuiz(
+                                    state = state,
+                                    quiz = result.quiz,
+                                    allQuizzes = latestAllQuizzes,
+                                    setSummary = isInitialCompleted,
+                                    keepDraft = isDraftDirty,
+                                )
                             }
                         }
 
@@ -106,7 +126,13 @@ class TodayViewModel
 
                         is DailyQuizLoadResult.AlreadyCompleted -> {
                             _uiState.update { state ->
-                                applyReadyQuiz(state, result.quiz, setSummary = true, keepDraft = isDraftDirty)
+                                applyReadyQuiz(
+                                    state = state,
+                                    quiz = result.quiz,
+                                    allQuizzes = latestAllQuizzes,
+                                    setSummary = true,
+                                    keepDraft = isDraftDirty,
+                                )
                             }
                         }
 
@@ -138,6 +164,7 @@ class TodayViewModel
                     _uiState.update { state ->
                         state.copy(
                             loadState = TodayLoadState.Ready(updated),
+                            dailyResultSummary = computeDailySummary(updated, latestAllQuizzes),
                             actionErrorMessage = null,
                         )
                     }
@@ -202,7 +229,9 @@ class TodayViewModel
                     )
                 }
                 val result = coordinator.submitTranslationForEvaluation(quiz.dateKey, state.translationDraft)
-                _uiState.update { current -> applyTranslationSubmitResult(current, result) }
+                _uiState.update { current ->
+                    applyTranslationSubmitResult(current, result, latestAllQuizzes)
+                }
                 if (result is TranslationSubmitResult.Success) {
                     isDraftDirty = false
                 }
@@ -220,6 +249,7 @@ class TodayViewModel
                     _uiState.update { current ->
                         current.copy(
                             loadState = TodayLoadState.Ready(updated),
+                            dailyResultSummary = computeDailySummary(updated, latestAllQuizzes),
                             translationDraft = updated.translationAnswer,
                             translationErrorMessage = null,
                             actionErrorMessage = null,
@@ -261,7 +291,7 @@ class TodayViewModel
                 if (result is DailyQuizLoadResult.Ready) {
                     isDraftDirty = false
                 }
-                _uiState.update { current -> applyRegenerateResult(current, result) }
+                _uiState.update { current -> applyRegenerateResult(current, result, latestAllQuizzes) }
             }
         }
 
@@ -297,15 +327,27 @@ class TodayViewModel
 private const val BLANK_TRANSLATION_MESSAGE =
     "Please write your English translation before checking with AI."
 
+private fun computeDailySummary(
+    quiz: DailyQuiz?,
+    allQuizzes: List<DailyQuiz>,
+): DailyResultSummary? =
+    if (quiz?.isCompleted == true) {
+        WeaknessTrendCalculator.calculateDailyResult(quiz, allQuizzes)
+    } else {
+        null
+    }
+
 private fun applyReadyQuiz(
     state: TodayUiState,
     quiz: DailyQuiz,
+    allQuizzes: List<DailyQuiz>,
     setSummary: Boolean,
     keepDraft: Boolean,
 ): TodayUiState =
     state.copy(
         dateKey = quiz.dateKey,
         loadState = TodayLoadState.Ready(quiz),
+        dailyResultSummary = computeDailySummary(quiz, allQuizzes),
         translationDraft = if (keepDraft) state.translationDraft else quiz.translationAnswer,
         isShowingSummary = if (setSummary) true else state.isShowingSummary,
         actionErrorMessage = null,
@@ -314,11 +356,13 @@ private fun applyReadyQuiz(
 private fun applyTranslationSubmitResult(
     state: TodayUiState,
     result: TranslationSubmitResult,
+    allQuizzes: List<DailyQuiz>,
 ): TodayUiState =
     when (result) {
         is TranslationSubmitResult.Success -> {
             state.copy(
                 loadState = TodayLoadState.Ready(result.quiz),
+                dailyResultSummary = computeDailySummary(result.quiz, allQuizzes),
                 translationDraft = result.quiz.translationAnswer,
                 isEvaluatingTranslation = false,
                 translationErrorMessage = null,
@@ -364,12 +408,14 @@ private fun applyTranslationSubmitResult(
 private fun applyRegenerateResult(
     state: TodayUiState,
     result: DailyQuizLoadResult,
+    allQuizzes: List<DailyQuiz>,
 ): TodayUiState =
     when (result) {
         is DailyQuizLoadResult.Ready -> {
             state.copy(
                 dateKey = result.quiz.dateKey,
                 loadState = TodayLoadState.Ready(result.quiz),
+                dailyResultSummary = computeDailySummary(result.quiz, allQuizzes),
                 currentStepIndex = 0,
                 isShowingSummary = false,
                 translationDraft = "",
@@ -382,6 +428,7 @@ private fun applyRegenerateResult(
         is DailyQuizLoadResult.AlreadyCompleted -> {
             state.copy(
                 loadState = TodayLoadState.Ready(result.quiz),
+                dailyResultSummary = computeDailySummary(result.quiz, allQuizzes),
                 isRegenerating = false,
                 actionErrorMessage = "Today's quiz is already completed and cannot be regenerated.",
             )

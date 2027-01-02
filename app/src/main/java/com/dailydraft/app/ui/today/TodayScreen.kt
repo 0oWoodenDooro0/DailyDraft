@@ -286,8 +286,10 @@ private fun TodayReadyContent(
         if (uiState.isShowingSummary && quiz.isCompleted) {
             TodaySummaryCard(
                 quiz = quiz,
+                dailyResultSummary = uiState.dailyResultSummary,
                 onReviewQuestions = { onNavigateStep(0) },
                 onReviewTranslation = { onNavigateStep(quiz.questions.size) },
+                onReviewMistakes = onNavigateStep,
             )
         } else if (uiState.isOnTranslationStep) {
             TranslationPromptCard(

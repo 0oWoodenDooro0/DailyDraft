@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -132,6 +134,7 @@ private fun pillContentColor(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun McqQuestionCard(
     question: McqQuestion,
@@ -159,7 +162,16 @@ internal fun McqQuestionCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                CategoryBadge(category = question.category)
+                FlowRow(
+                    modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CategoryBadge(category = question.category)
+                    question.focusArea?.let { focusArea ->
+                        FocusAreaBadge(label = focusArea.displayLabel)
+                    }
+                }
             }
             if (!question.passage.isNullOrBlank()) {
                 Surface(
@@ -202,6 +214,26 @@ internal fun McqQuestionCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FocusAreaBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 

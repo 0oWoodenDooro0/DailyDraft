@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DailyResultSummary
+import com.dailydraft.app.ui.today.DailyResultSummarySection
 import com.dailydraft.app.ui.today.McqQuestionCard
 import com.dailydraft.app.ui.today.QuizStatusBadge
 import com.dailydraft.app.ui.today.ReferenceTranslationsSection
@@ -141,7 +143,11 @@ private fun HistoryDetailBody(
         }
 
         is HistoryDetailLoadState.Ready -> {
-            HistoryDetailContent(quiz = loadState.quiz, modifier = modifier)
+            HistoryDetailContent(
+                quiz = loadState.quiz,
+                dailyResultSummary = loadState.dailyResultSummary,
+                modifier = modifier,
+            )
         }
     }
 }
@@ -149,6 +155,7 @@ private fun HistoryDetailBody(
 @Composable
 private fun HistoryDetailContent(
     quiz: DailyQuiz,
+    dailyResultSummary: DailyResultSummary?,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -158,6 +165,19 @@ private fun HistoryDetailContent(
     ) {
         item(key = "detail_summary") {
             HistoryDetailSummaryCard(quiz = quiz)
+        }
+        if (dailyResultSummary != null) {
+            item(key = "detail_breakdown") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    DailyResultSummarySection(
+                        summary = dailyResultSummary,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
         }
         item(key = "detail_translation") {
             HistoryDetailTranslationCard(quiz = quiz)
