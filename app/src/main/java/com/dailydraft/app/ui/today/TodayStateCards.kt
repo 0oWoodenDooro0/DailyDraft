@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dailydraft.app.domain.model.CategoryDifficultySnapshot
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DailyResultSummary
 
@@ -158,6 +159,7 @@ internal fun TodayErrorCard(
 internal fun TodaySummaryCard(
     quiz: DailyQuiz,
     dailyResultSummary: DailyResultSummary? = null,
+    categoryDifficultySnapshot: CategoryDifficultySnapshot? = null,
     onReviewQuestions: () -> Unit,
     onReviewTranslation: () -> Unit,
     onReviewMistakes: ((Int) -> Unit)? = null,
@@ -196,7 +198,10 @@ internal fun TodaySummaryCard(
             }
             SummaryMetricsRow(quiz = quiz)
             dailyResultSummary?.let { summary ->
-                DailyResultSummarySection(summary = summary)
+                DailyResultSummarySection(
+                    summary = summary,
+                    categoryDifficultySnapshot = categoryDifficultySnapshot,
+                )
             }
             Text(
                 text = "Completed quizzes are locked in History. You can still review every question and explanation.",

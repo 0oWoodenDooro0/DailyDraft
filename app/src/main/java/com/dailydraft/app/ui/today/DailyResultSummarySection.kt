@@ -19,14 +19,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dailydraft.app.domain.model.CategoryDailyBreakdown
+import com.dailydraft.app.domain.model.CategoryDifficultySnapshot
 import com.dailydraft.app.domain.model.DailyResultSummary
 import com.dailydraft.app.domain.model.DailyWeaknessItem
 import com.dailydraft.app.domain.quiz.WeaknessTrendCalculator
+import com.dailydraft.app.ui.components.AdaptiveDifficultyStrip
 
 @Composable
 internal fun DailyResultSummarySection(
     summary: DailyResultSummary,
     modifier: Modifier = Modifier,
+    categoryDifficultySnapshot: CategoryDifficultySnapshot? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -40,6 +43,16 @@ internal fun DailyResultSummarySection(
         }
         if (summary.categoryBreakdowns.isNotEmpty()) {
             CategoryBreakdownSection(breakdowns = summary.categoryBreakdowns)
+        }
+        categoryDifficultySnapshot?.let { snapshot ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Adaptive levels",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AdaptiveDifficultyStrip(snapshot = snapshot)
+            }
         }
         when {
             summary.isPerfectScore -> PerfectScoreBanner()

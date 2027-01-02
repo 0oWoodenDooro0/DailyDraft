@@ -1,6 +1,9 @@
 package com.dailydraft.app.domain.quiz
 
+import com.dailydraft.app.domain.model.AdaptiveBand
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DifficultyDelta
 import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
@@ -10,6 +13,7 @@ import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.review.TransactionRunner
@@ -35,6 +39,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class DailyQuizCoordinatorTest {
     private lateinit var repository: FakeDailyQuizRepository
+    private lateinit var difficultyRepository: FakeCategoryDifficultyRepository
+    private lateinit var difficultyCoordinator: CategoryDifficultyCoordinator
     private lateinit var settingsRepository: FakeQuizSettingsRepository
     private lateinit var apiKeyStore: FakeApiKeyStore
     private lateinit var aiClient: FakeQuizAiClient
@@ -47,13 +53,23 @@ class DailyQuizCoordinatorTest {
     @Before
     fun setUp() {
         repository = FakeDailyQuizRepository()
+        difficultyRepository = FakeCategoryDifficultyRepository()
         settingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_7_5))
         apiKeyStore = FakeApiKeyStore("AIzaSyValidKey")
         aiClient = FakeQuizAiClient()
         clock = MutableClock(initialMillis, testZone)
+        difficultyCoordinator =
+            CategoryDifficultyCoordinator(
+                dailyQuizRepository = repository,
+                categoryDifficultyRepository = difficultyRepository,
+                quizSettingsRepository = settingsRepository,
+                transactionRunner = TransactionRunner.Direct,
+                clock = clock,
+            )
         coordinator =
             DailyQuizCoordinator(
                 dailyQuizRepository = repository,
+                categoryDifficultyCoordinator = difficultyCoordinator,
                 quizSettingsRepository = settingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = aiClient,
@@ -392,6 +408,185 @@ class DailyQuizCoordinatorTest {
             assertEquals(replaced, repository.getByDate(dateKey))
         }
 
+    @Test
+    fun ensureCategoryDifficultiesInitializedReplaysCompletedHistoryOnce() =
+        runTest {
+            val day1Questions =
+                (0 until 10).map { idx ->
+                    val category = QuestionCategory.VOCABULARY
+                    McqQuestion(
+                        index = idx,
+                        category = category,
+                        stem = "Stem $idx",
+                        options = listOf("A", "B", "C", "D"),
+                        correctOptionIndex = 0,
+                        explanationZh = "解析",
+                        selectedOptionIndex = 1,
+                    )
+                }
+            repository.upsert(
+                DailyQuiz(
+                    dateKey = "2027-01-01",
+                    targetBand = TargetBand.BAND_7_5,
+                    questions = day1Questions,
+                    translationPrompt = TranslationPrompt("題目", listOf("Ref.")),
+                    selfChecked = true,
+                    generationModelId = "gemini-3-flash-preview",
+                    createdAt = 100L,
+                    completedAt = 200L,
+                ),
+            )
+
+            val seeded = difficultyCoordinator.ensureInitialized()
+            val vocab = seeded.first { it.category == QuestionCategory.VOCABULARY }
+            assertEquals(AdaptiveBand.BAND_7_0, vocab.currentBand)
+            assertEquals(DifficultyDelta.STEPPED_DOWN, vocab.lastDelta)
+
+            // Subsequent init does not replay or overwrite existing state.
+            val custom =
+                seeded.map {
+                    if (it.category == QuestionCategory.VOCABULARY) it.copy(currentBand = AdaptiveBand.BAND_5_5) else it
+                }
+            difficultyRepository.upsertAll(custom)
+            val second = difficultyCoordinator.ensureInitialized()
+            assertEquals(AdaptiveBand.BAND_5_5, second.first { it.category == QuestionCategory.VOCABULARY }.currentBand)
+        }
+
+    @Test
+    fun completingQuizViaAnswerMcqOrTranslationUpdatesDifficultyOnceAtomically() =
+        runTest {
+            // Seed a prior completed day that leaves VOCABULARY at 7.0.
+            coordinator.ensureTodayQuizLoaded()
+            val dateKey = coordinator.todayDateKey()
+            // Draft/self-check translation first so the final MCQ completes the quiz.
+            coordinator.revealSelfCheck(dateKey, "My draft")
+            val quiz = repository.getByDate(dateKey)!!
+            quiz.questions.forEach { q ->
+                val wrongIndex = (q.correctOptionIndex + 1) % 4
+                coordinator.answerMcq(dateKey, q.index, wrongIndex)
+            }
+
+            val updatedStates = difficultyRepository.getAll()
+            assertEquals(QuestionCategory.entries.size, updatedStates.size)
+            updatedStates.forEach { state ->
+                assertEquals(AdaptiveBand.BAND_7_0, state.currentBand)
+                assertEquals(DifficultyDelta.STEPPED_DOWN, state.lastDelta)
+                assertEquals(0, state.lastScorePercent)
+            }
+
+            // Re-calling revealSelfCheck on already completed quiz must not step down again.
+            coordinator.revealSelfCheck(dateKey, "Updated draft")
+            difficultyRepository.getAll().forEach { state ->
+                assertEquals(AdaptiveBand.BAND_7_0, state.currentBand)
+            }
+        }
+
+    @Test
+    fun completingEmptyDifficultyTableViaLastQuizAppliesQuizOnlyOnce() =
+        runTest {
+            // Seed prior completed quiz at 100% (doesn't change 7.5), plus an older one at 0% (drops to 7.0).
+            val prior =
+                DailyQuiz(
+                    dateKey = "2027-01-01",
+                    targetBand = TargetBand.BAND_7_5,
+                    questions =
+                        listOf(
+                            McqQuestion(
+                                index = 0,
+                                category = QuestionCategory.GRAMMAR,
+                                stem = "S",
+                                options = listOf("A", "B", "C", "D"),
+                                correctOptionIndex = 0,
+                                explanationZh = "E",
+                                selectedOptionIndex = 1,
+                            ),
+                        ),
+                    translationPrompt = TranslationPrompt("題目", listOf("Ref.")),
+                    selfChecked = true,
+                    generationModelId = "gemini-3-flash-preview",
+                    createdAt = 10L,
+                    completedAt = 20L,
+                )
+            repository.upsert(prior)
+
+            val today =
+                prior.copy(
+                    dateKey = "2027-01-02",
+                    selfChecked = false,
+                    completedAt = null,
+                    createdAt = 30L,
+                )
+            repository.upsert(today)
+            // Difficulty table is intentionally empty before completing today's quiz.
+            assertTrue(difficultyRepository.getAll().isEmpty())
+
+            coordinator.revealSelfCheck("2027-01-02", "Draft")
+
+            // If today had been applied twice, grammar would be 6.0 instead of 6.5 (7.5 -> 7.0 -> 6.5).
+            val grammar = difficultyRepository.getAll().first { it.category == QuestionCategory.GRAMMAR }
+            assertEquals(AdaptiveBand.BAND_6_5, grammar.currentBand)
+        }
+
+    @Test
+    fun staleQuizReplacedEvaluationDoesNotUpdateCategoryDifficulty() =
+        runTest {
+            coordinator.ensureTodayQuizLoaded()
+            val dateKey = coordinator.todayDateKey()
+            val quiz = repository.getByDate(dateKey)!!
+            quiz.questions.forEach { q -> coordinator.answerMcq(dateKey, q.index, (q.correctOptionIndex + 1) % 4) }
+
+            val evalGate = CompletableDeferred<Unit>()
+            aiClient.evalGate = evalGate
+            val submitDeferred = async { coordinator.submitTranslationForEvaluation(dateKey, "Stale translation.") }
+            testScheduler.runCurrent()
+
+            clock.millisValue = initialMillis + 60_000L
+            coordinator.regenerateTodayQuiz()
+            evalGate.complete(Unit)
+
+            assertEquals(TranslationSubmitResult.QuizReplaced, submitDeferred.await())
+            difficultyRepository.getAll().forEach { state ->
+                assertEquals(AdaptiveBand.BAND_7_5, state.currentBand)
+                assertNull(state.lastScorePercent)
+            }
+        }
+
+    @Test
+    fun clampAndResetCategoryDifficultiesHonorTargetBandCeiling() =
+        runTest {
+            difficultyRepository.upsertAll(
+                listOf(
+                    CategoryDifficulty(
+                        QuestionCategory.VOCABULARY,
+                        AdaptiveBand.BAND_5_5,
+                        consecutiveHighScoreCount = 1,
+                    ),
+                    CategoryDifficulty(QuestionCategory.GRAMMAR, AdaptiveBand.BAND_8_0, consecutiveHighScoreCount = 1),
+                    CategoryDifficulty(QuestionCategory.PARAPHRASING, AdaptiveBand.BAND_7_0),
+                    CategoryDifficulty(QuestionCategory.READING, AdaptiveBand.BAND_7_5),
+                ),
+            )
+
+            val lowered = difficultyCoordinator.clampToTargetBand(TargetBand.BAND_6_5)
+            assertEquals(
+                AdaptiveBand.BAND_5_5,
+                lowered.first { it.category == QuestionCategory.VOCABULARY }.currentBand,
+            )
+            assertEquals(AdaptiveBand.BAND_6_5, lowered.first { it.category == QuestionCategory.GRAMMAR }.currentBand)
+            assertEquals(
+                AdaptiveBand.BAND_6_5,
+                lowered.first { it.category == QuestionCategory.PARAPHRASING }.currentBand,
+            )
+            assertEquals(AdaptiveBand.BAND_6_5, lowered.first { it.category == QuestionCategory.READING }.currentBand)
+
+            val raised = difficultyCoordinator.clampToTargetBand(TargetBand.BAND_8_0)
+            assertEquals(AdaptiveBand.BAND_5_5, raised.first { it.category == QuestionCategory.VOCABULARY }.currentBand)
+            assertEquals(AdaptiveBand.BAND_6_5, raised.first { it.category == QuestionCategory.GRAMMAR }.currentBand)
+
+            val reset = difficultyCoordinator.resetToTargetBand(TargetBand.BAND_8_0)
+            assertTrue(reset.all { it.currentBand == AdaptiveBand.BAND_8_0 && it.consecutiveHighScoreCount == 0 })
+        }
+
     private suspend fun completeTodayQuizViaSelfCheck(): DailyQuiz {
         coordinator.ensureTodayQuizLoaded()
         return answerAllMcqsAndSelfCheck(coordinator.todayDateKey())
@@ -421,6 +616,8 @@ class DailyQuizCoordinatorTest {
 
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = state.map { it[dateKey] }
 
+        override suspend fun getAll(): List<DailyQuiz> = state.value.values.sortedByDescending { it.dateKey }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value[dateKey]
 
         override suspend fun upsert(quiz: DailyQuiz) {
@@ -429,6 +626,23 @@ class DailyQuizCoordinatorTest {
 
         override suspend fun deleteByDate(dateKey: String) {
             state.value = state.value - dateKey
+        }
+    }
+
+    private class FakeCategoryDifficultyRepository : CategoryDifficultyRepository {
+        private val state = MutableStateFlow<Map<QuestionCategory, CategoryDifficulty>>(emptyMap())
+
+        override fun observeAll(): Flow<List<CategoryDifficulty>> =
+            state.map { map -> map.values.sortedBy { it.category.ordinal } }
+
+        override suspend fun getAll(): List<CategoryDifficulty> = state.value.values.sortedBy { it.category.ordinal }
+
+        override suspend fun upsertAll(difficulties: List<CategoryDifficulty>) {
+            state.value = state.value + difficulties.associateBy { it.category }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyMap()
         }
     }
 

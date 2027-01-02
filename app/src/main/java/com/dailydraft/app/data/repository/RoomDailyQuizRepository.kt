@@ -20,6 +20,8 @@ class RoomDailyQuizRepository
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> =
             dailyQuizDao.observeByDate(dateKey).map { it?.toDomain() }
 
+        override suspend fun getAll(): List<DailyQuiz> = dailyQuizDao.getAllOrderByDateDesc().map { it.toDomain() }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = dailyQuizDao.getByDate(dateKey)?.toDomain()
 
         override suspend fun upsert(quiz: DailyQuiz) {

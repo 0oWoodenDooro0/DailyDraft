@@ -1,6 +1,9 @@
 package com.dailydraft.app.ui.today
 
+import com.dailydraft.app.domain.model.AdaptiveBand
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.DifficultyDelta
 import com.dailydraft.app.domain.model.FocusArea
 import com.dailydraft.app.domain.model.McqQuestion
 import com.dailydraft.app.domain.model.QuestionCategory
@@ -11,12 +14,14 @@ import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationEvaluation
 import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
 import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
 import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.review.TransactionRunner
@@ -52,6 +57,8 @@ class TodayViewModelTest {
     private val testZone = ZoneId.of("Asia/Taipei")
 
     private lateinit var repository: FakeDailyQuizRepository
+    private lateinit var difficultyRepository: FakeCategoryDifficultyRepository
+    private lateinit var difficultyCoordinator: CategoryDifficultyCoordinator
     private lateinit var settingsRepository: FakeQuizSettingsRepository
     private lateinit var apiKeyStore: FakeApiKeyStore
     private lateinit var aiClient: FakeQuizAiClient
@@ -62,13 +69,23 @@ class TodayViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         repository = FakeDailyQuizRepository()
+        difficultyRepository = FakeCategoryDifficultyRepository()
         settingsRepository = FakeQuizSettingsRepository(QuizSettings(targetBand = TargetBand.BAND_7_5))
         apiKeyStore = FakeApiKeyStore("AIzaSyTestKey")
         aiClient = FakeQuizAiClient()
         clock = MutableClock(initialInstant.toEpochMilli(), testZone)
+        difficultyCoordinator =
+            CategoryDifficultyCoordinator(
+                dailyQuizRepository = repository,
+                categoryDifficultyRepository = difficultyRepository,
+                quizSettingsRepository = settingsRepository,
+                transactionRunner = TransactionRunner.Direct,
+                clock = clock,
+            )
         coordinator =
             DailyQuizCoordinator(
                 dailyQuizRepository = repository,
+                categoryDifficultyCoordinator = difficultyCoordinator,
                 quizSettingsRepository = settingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = aiClient,
@@ -85,6 +102,7 @@ class TodayViewModelTest {
     private fun createViewModel(): TodayViewModel =
         TodayViewModel(
             coordinator = coordinator,
+            categoryDifficultyCoordinator = difficultyCoordinator,
             quizSettingsRepository = settingsRepository,
             clock = clock,
         )
@@ -557,6 +575,33 @@ class TodayViewModelTest {
             assertNull(mcqWeakness!!.focusArea)
         }
 
+    @Test
+    fun exposesLiveCategoryDifficultySnapshotAndUpdatesOnCompletion() =
+        runTest {
+            val vm = createViewModel()
+            runCurrent()
+
+            val initialSnapshot = vm.uiState.value.categoryDifficultySnapshot
+            assertNotNull(initialSnapshot)
+            assertEquals(AdaptiveBand.BAND_7_5, initialSnapshot!!.bandFor(QuestionCategory.VOCABULARY))
+
+            // Complete quiz with all wrong answers -> every category drops to Band 7.0.
+            vm.onRevealSelfCheck()
+            runCurrent()
+            val quiz = vm.uiState.value.quiz!!
+            quiz.questions.forEach { q ->
+                vm.onSelectOption(q.index, (q.correctOptionIndex + 1) % 4)
+            }
+            runCurrent()
+
+            val updatedSnapshot = vm.uiState.value.categoryDifficultySnapshot!!
+            QuestionCategory.entries.forEach { category ->
+                assertEquals(AdaptiveBand.BAND_7_0, updatedSnapshot.bandFor(category))
+                assertEquals(DifficultyDelta.STEPPED_DOWN, updatedSnapshot.categories[category]?.lastDelta)
+            }
+            assertEquals(AdaptiveBand.BAND_7_0, updatedSnapshot.translationBand)
+        }
+
     private fun completedQuiz(
         dateKey: String,
         correctCount: Int,
@@ -612,6 +657,8 @@ class TodayViewModelTest {
 
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = state.map { it[dateKey] }
 
+        override suspend fun getAll(): List<DailyQuiz> = state.value.values.sortedByDescending { it.dateKey }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value[dateKey]
 
         override suspend fun upsert(quiz: DailyQuiz) {
@@ -620,6 +667,23 @@ class TodayViewModelTest {
 
         override suspend fun deleteByDate(dateKey: String) {
             state.value = state.value - dateKey
+        }
+    }
+
+    private class FakeCategoryDifficultyRepository : CategoryDifficultyRepository {
+        private val state = MutableStateFlow<Map<QuestionCategory, CategoryDifficulty>>(emptyMap())
+
+        override fun observeAll(): Flow<List<CategoryDifficulty>> =
+            state.map { map -> map.values.sortedBy { it.category.ordinal } }
+
+        override suspend fun getAll(): List<CategoryDifficulty> = state.value.values.sortedBy { it.category.ordinal }
+
+        override suspend fun upsertAll(difficulties: List<CategoryDifficulty>) {
+            state.value = state.value + difficulties.associateBy { it.category }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyMap()
         }
     }
 

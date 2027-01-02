@@ -30,6 +30,8 @@ object DailyQuizEntityMapper {
             generationModelId = generationModelId,
             createdAt = createdAt,
             completedAt = completedAt,
+            categoryBands = json.decodeFromString(categoryBandsJson),
+            targetVocabularyWords = json.decodeFromString(targetVocabularyWordsJson),
         )
 
     fun DailyQuiz.toEntity(): DailyQuizEntity =
@@ -47,5 +49,7 @@ object DailyQuizEntityMapper {
             generationModelId = generationModelId,
             createdAt = createdAt,
             completedAt = completedAt,
+            categoryBandsJson = json.encodeToString(categoryBands),
+            targetVocabularyWordsJson = json.encodeToString(targetVocabularyWords),
         )
 }

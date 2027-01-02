@@ -1,9 +1,11 @@
 package com.dailydraft.app.di
 
 import com.dailydraft.app.data.remote.GeminiQuizClient
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
 import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.review.TransactionRunner
@@ -25,8 +27,26 @@ abstract class QuizModule {
     companion object {
         @Provides
         @Singleton
+        fun provideCategoryDifficultyCoordinator(
+            dailyQuizRepository: DailyQuizRepository,
+            categoryDifficultyRepository: CategoryDifficultyRepository,
+            quizSettingsRepository: QuizSettingsRepository,
+            transactionRunner: TransactionRunner,
+            clock: Clock,
+        ): CategoryDifficultyCoordinator =
+            CategoryDifficultyCoordinator(
+                dailyQuizRepository = dailyQuizRepository,
+                categoryDifficultyRepository = categoryDifficultyRepository,
+                quizSettingsRepository = quizSettingsRepository,
+                transactionRunner = transactionRunner,
+                clock = clock,
+            )
+
+        @Provides
+        @Singleton
         fun provideDailyQuizCoordinator(
             dailyQuizRepository: DailyQuizRepository,
+            categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
             quizSettingsRepository: QuizSettingsRepository,
             apiKeyStore: ApiKeyStore,
             quizAiClient: QuizAiClient,
@@ -35,6 +55,7 @@ abstract class QuizModule {
         ): DailyQuizCoordinator =
             DailyQuizCoordinator(
                 dailyQuizRepository = dailyQuizRepository,
+                categoryDifficultyCoordinator = categoryDifficultyCoordinator,
                 quizSettingsRepository = quizSettingsRepository,
                 apiKeyStore = apiKeyStore,
                 quizAiClient = quizAiClient,

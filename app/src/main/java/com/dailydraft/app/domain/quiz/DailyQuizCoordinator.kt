@@ -48,6 +48,7 @@ sealed interface TranslationSubmitResult {
 
 class DailyQuizCoordinator(
     private val dailyQuizRepository: DailyQuizRepository,
+    private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
     private val quizSettingsRepository: QuizSettingsRepository,
     private val apiKeyStore: ApiKeyStore,
     private val quizAiClient: QuizAiClient,
@@ -73,6 +74,7 @@ class DailyQuizCoordinator(
 
     suspend fun ensureTodayQuizLoaded(): DailyQuizLoadResult =
         generationMutex.withLock {
+            categoryDifficultyCoordinator.ensureInitialized()
             val dateKey = todayDateKey()
             dailyQuizRepository.getByDate(dateKey)?.let { cached ->
                 return@withLock DailyQuizLoadResult.Ready(cached)
@@ -112,6 +114,7 @@ class DailyQuizCoordinator(
                 }
             val updated = withAutoCompletedAt(quiz.copy(questions = updatedQuestions))
             dailyQuizRepository.upsert(updated)
+            categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = quiz, updated = updated)
             updated
         }
     }
@@ -192,6 +195,7 @@ class DailyQuizCoordinator(
                         )
                     val updated = withAutoCompletedAt(latest.copy(translationEvaluation = evaluation))
                     dailyQuizRepository.upsert(updated)
+                    categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = latest, updated = updated)
                     TranslationSubmitResult.Success(updated)
                 }
             }
@@ -206,6 +210,7 @@ class DailyQuizCoordinator(
             val quiz = dailyQuizRepository.getByDate(dateKey) ?: return@runInTransaction null
             val updated = withAutoCompletedAt(quiz.copy(translationAnswer = currentDraft, selfChecked = true))
             dailyQuizRepository.upsert(updated)
+            categoryDifficultyCoordinator.updateOnCompletionIfNeeded(previous = quiz, updated = updated)
             updated
         }
 

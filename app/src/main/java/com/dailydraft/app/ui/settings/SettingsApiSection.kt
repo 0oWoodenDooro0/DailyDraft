@@ -38,11 +38,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.ui.components.AdaptiveDifficultyStrip
 
 @Composable
 internal fun TargetBandCard(
     uiState: SettingsUiState,
     onTargetBandSelected: (TargetBand) -> Unit,
+    onResetAdaptiveDifficulties: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -54,7 +56,9 @@ internal fun TargetBandCard(
         ) {
             SettingsCardHeader(icon = Icons.Outlined.School, title = "Target IELTS Band")
             Text(
-                text = "Sets the difficulty of newly generated daily quizzes. Existing quizzes stay unchanged.",
+                text =
+                    "Sets the starting point and upper ceiling for per-category adaptive difficulty. " +
+                        "Lowering clamps categories above the new ceiling; raising keeps current progress.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -70,6 +74,19 @@ internal fun TargetBandCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+            uiState.categoryDifficultySnapshot?.let { snapshot ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Current adaptive levels",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    AdaptiveDifficultyStrip(snapshot = snapshot)
+                }
+            }
+            OutlinedButton(onClick = onResetAdaptiveDifficulties) {
+                Text(text = "Reset adaptive levels")
             }
             uiState.targetBandFeedback?.let { feedback ->
                 SettingsFeedbackBanner(feedback = feedback)

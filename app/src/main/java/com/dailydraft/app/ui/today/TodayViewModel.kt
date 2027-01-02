@@ -2,9 +2,12 @@ package com.dailydraft.app.ui.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dailydraft.app.domain.model.CategoryDifficulty
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.DailyResultSummary
 import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.quiz.AdaptiveDifficultyCalculator
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizCoordinator
 import com.dailydraft.app.domain.quiz.DailyQuizLoadResult
 import com.dailydraft.app.domain.quiz.TranslationSubmitResult
@@ -26,6 +29,7 @@ class TodayViewModel
     @Inject
     constructor(
         private val coordinator: DailyQuizCoordinator,
+        private val categoryDifficultyCoordinator: CategoryDifficultyCoordinator,
         private val quizSettingsRepository: QuizSettingsRepository,
         clock: Clock,
     ) : ViewModel() {
@@ -51,11 +55,37 @@ class TodayViewModel
         private var hasAppliedInitialQuiz = false
         private var loadJob: Job? = null
         private var latestAllQuizzes: List<DailyQuiz> = emptyList()
+        private var latestDifficulties: List<CategoryDifficulty> = emptyList()
 
         init {
             viewModelScope.launch {
                 quizSettingsRepository.observeQuizSettings().collect { settings ->
-                    _uiState.update { it.copy(targetBand = settings.targetBand) }
+                    _uiState.update { state ->
+                        state.copy(
+                            targetBand = settings.targetBand,
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = latestDifficulties,
+                                    allQuizzes = latestAllQuizzes,
+                                    targetBand = settings.targetBand,
+                                ),
+                        )
+                    }
+                }
+            }
+            viewModelScope.launch {
+                categoryDifficultyCoordinator.observeAll().collect { difficulties ->
+                    latestDifficulties = difficulties
+                    _uiState.update { state ->
+                        state.copy(
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = difficulties,
+                                    allQuizzes = latestAllQuizzes,
+                                    targetBand = state.targetBand,
+                                ),
+                        )
+                    }
                 }
             }
             viewModelScope.launch {
@@ -64,6 +94,12 @@ class TodayViewModel
                     _uiState.update { state ->
                         state.copy(
                             dailyResultSummary = computeDailySummary(state.quiz, allQuizzes),
+                            categoryDifficultySnapshot =
+                                AdaptiveDifficultyCalculator.buildSnapshot(
+                                    states = latestDifficulties,
+                                    allQuizzes = allQuizzes,
+                                    targetBand = state.targetBand,
+                                ),
                         )
                     }
                 }

@@ -31,6 +31,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.ui.components.AdaptiveDifficultyStrip
 
 @Composable
 fun TodayRoute(
@@ -283,10 +284,16 @@ private fun TodayReadyContent(
             isShowingSummary = uiState.isShowingSummary,
             onSelectStep = onNavigateStep,
         )
+        if (!uiState.isShowingSummary || !quiz.isCompleted) {
+            uiState.categoryDifficultySnapshot?.let { snapshot ->
+                AdaptiveDifficultyStrip(snapshot = snapshot)
+            }
+        }
         if (uiState.isShowingSummary && quiz.isCompleted) {
             TodaySummaryCard(
                 quiz = quiz,
                 dailyResultSummary = uiState.dailyResultSummary,
+                categoryDifficultySnapshot = uiState.categoryDifficultySnapshot,
                 onReviewQuestions = { onNavigateStep(0) },
                 onReviewTranslation = { onNavigateStep(quiz.questions.size) },
                 onReviewMistakes = onNavigateStep,

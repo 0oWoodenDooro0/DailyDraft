@@ -67,6 +67,7 @@ fun SettingsRoute(
     SettingsScreen(
         uiState = uiState,
         onTargetBandSelected = viewModel::onTargetBandSelected,
+        onResetAdaptiveDifficulties = viewModel::onResetAdaptiveDifficulties,
         onApiKeyInputChanged = { viewModel.onApiKeyAction(ApiKeyAction.InputChanged(it)) },
         onToggleApiKeyVisibility = { viewModel.onApiKeyAction(ApiKeyAction.ToggleVisibility) },
         onSaveApiKey = { viewModel.onApiKeyAction(ApiKeyAction.Save) },
@@ -103,6 +104,7 @@ fun SettingsRoute(
 fun SettingsScreen(
     uiState: SettingsUiState,
     onTargetBandSelected: (TargetBand) -> Unit,
+    onResetAdaptiveDifficulties: () -> Unit,
     onApiKeyInputChanged: (String) -> Unit,
     onToggleApiKeyVisibility: () -> Unit,
     onSaveApiKey: () -> Unit,
@@ -136,6 +138,7 @@ fun SettingsScreen(
             TargetBandCard(
                 uiState = uiState,
                 onTargetBandSelected = onTargetBandSelected,
+                onResetAdaptiveDifficulties = onResetAdaptiveDifficulties,
             )
             ApiKeyCard(
                 uiState = uiState,

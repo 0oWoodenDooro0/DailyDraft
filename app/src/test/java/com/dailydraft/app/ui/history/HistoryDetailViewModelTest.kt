@@ -250,6 +250,8 @@ class HistoryDetailViewModelTest {
 
         override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = state.map { it[dateKey] }
 
+        override suspend fun getAll(): List<DailyQuiz> = state.value.values.sortedByDescending { it.dateKey }
+
         override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value[dateKey]
 
         override suspend fun upsert(quiz: DailyQuiz) {

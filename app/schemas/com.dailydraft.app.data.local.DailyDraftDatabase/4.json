@@ -1,0 +1,280 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "419f163ab066d6671d24dc64727e531d",
+    "entities": [
+      {
+        "tableName": "daily_quizzes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date_key` TEXT NOT NULL, `target_band` TEXT NOT NULL, `questions_json` TEXT NOT NULL, `translation_prompt_json` TEXT NOT NULL, `translation_answer` TEXT NOT NULL, `translation_evaluation_json` TEXT, `self_checked` INTEGER NOT NULL, `generation_model_id` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `completed_at` INTEGER, `category_bands_json` TEXT NOT NULL DEFAULT '{}', `target_vocabulary_words_json` TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(`date_key`))",
+        "fields": [
+          {
+            "fieldPath": "dateKey",
+            "columnName": "date_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetBand",
+            "columnName": "target_band",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "questionsJson",
+            "columnName": "questions_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "translationPromptJson",
+            "columnName": "translation_prompt_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "translationAnswer",
+            "columnName": "translation_answer",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "translationEvaluationJson",
+            "columnName": "translation_evaluation_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "selfChecked",
+            "columnName": "self_checked",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationModelId",
+            "columnName": "generation_model_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedAt",
+            "columnName": "completed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "categoryBandsJson",
+            "columnName": "category_bands_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'{}'"
+          },
+          {
+            "fieldPath": "targetVocabularyWordsJson",
+            "columnName": "target_vocabulary_words_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date_key"
+          ]
+        }
+      },
+      {
+        "tableName": "category_difficulty",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`category` TEXT NOT NULL, `current_band_tenths` INTEGER NOT NULL, `consecutive_high_score_count` INTEGER NOT NULL, `last_score_percent` INTEGER, `last_delta` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`category`))",
+        "fields": [
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentBandTenths",
+            "columnName": "current_band_tenths",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consecutiveHighScoreCount",
+            "columnName": "consecutive_high_score_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastScorePercent",
+            "columnName": "last_score_percent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastDelta",
+            "columnName": "last_delta",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "category"
+          ]
+        }
+      },
+      {
+        "tableName": "vocabulary_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`normalized_word` TEXT NOT NULL, `display_word` TEXT NOT NULL, `part_of_speech` TEXT NOT NULL, `meaning_zh` TEXT NOT NULL, `collocation_or_example` TEXT NOT NULL, `source_date_key` TEXT, `source_question_index` INTEGER, `source_context_sentence` TEXT, `mastery_state` TEXT NOT NULL, `lookup_status` TEXT NOT NULL, `interval_days` INTEGER NOT NULL, `next_review_date` TEXT NOT NULL, `unfamiliar_mark_count` INTEGER NOT NULL, `context_encounter_count` INTEGER NOT NULL, `context_correct_count` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `last_reviewed_at` INTEGER, PRIMARY KEY(`normalized_word`))",
+        "fields": [
+          {
+            "fieldPath": "normalizedWord",
+            "columnName": "normalized_word",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayWord",
+            "columnName": "display_word",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "partOfSpeech",
+            "columnName": "part_of_speech",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meaningZh",
+            "columnName": "meaning_zh",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "collocationOrExample",
+            "columnName": "collocation_or_example",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceDateKey",
+            "columnName": "source_date_key",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceQuestionIndex",
+            "columnName": "source_question_index",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sourceContextSentence",
+            "columnName": "source_context_sentence",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "masteryState",
+            "columnName": "mastery_state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lookupStatus",
+            "columnName": "lookup_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intervalDays",
+            "columnName": "interval_days",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextReviewDate",
+            "columnName": "next_review_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unfamiliarMarkCount",
+            "columnName": "unfamiliar_mark_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contextEncounterCount",
+            "columnName": "context_encounter_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contextCorrectCount",
+            "columnName": "context_correct_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastReviewedAt",
+            "columnName": "last_reviewed_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "normalized_word"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_vocabulary_entries_next_review_date",
+            "unique": false,
+            "columnNames": [
+              "next_review_date"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vocabulary_entries_next_review_date` ON `${TABLE_NAME}` (`next_review_date`)"
+          },
+          {
+            "name": "index_vocabulary_entries_mastery_state",
+            "unique": false,
+            "columnNames": [
+              "mastery_state"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_vocabulary_entries_mastery_state` ON `${TABLE_NAME}` (`mastery_state`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '419f163ab066d6671d24dc64727e531d')"
+    ]
+  }
+}

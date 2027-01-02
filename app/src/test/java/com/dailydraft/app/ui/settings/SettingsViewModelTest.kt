@@ -9,24 +9,33 @@ import com.dailydraft.app.domain.backup.LocalBackupDocument
 import com.dailydraft.app.domain.backup.LocalBackupStore
 import com.dailydraft.app.domain.backup.LocalBackupValidator
 import com.dailydraft.app.domain.backup.LocalBackupValidatorTest
+import com.dailydraft.app.domain.model.AdaptiveBand
+import com.dailydraft.app.domain.model.CategoryDifficulty
+import com.dailydraft.app.domain.model.DailyQuiz
+import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.QuizAiError
 import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
 import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.quiz.CategoryDifficultyCoordinator
 import com.dailydraft.app.domain.quiz.GeneratedDailyQuiz
 import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.quiz.QuizAiResult
 import com.dailydraft.app.domain.quiz.TranslationEvaluationResult
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
+import com.dailydraft.app.domain.repository.CategoryDifficultyRepository
+import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
+import com.dailydraft.app.domain.review.TransactionRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -49,6 +58,8 @@ import java.time.ZoneId
 class SettingsViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var apiKeyStore: FakeApiKeyStore
+    private lateinit var dailyQuizRepository: FakeDailyQuizRepository
+    private lateinit var categoryDifficultyRepository: FakeCategoryDifficultyRepository
     private lateinit var quizSettingsRepository: FakeQuizSettingsRepository
     private lateinit var quizAiClient: FakeQuizAiClient
     private lateinit var reminderSettingsRepository: FakeReminderSettingsRepository
@@ -63,6 +74,8 @@ class SettingsViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         apiKeyStore = FakeApiKeyStore(initialKey = null)
+        dailyQuizRepository = FakeDailyQuizRepository()
+        categoryDifficultyRepository = FakeCategoryDifficultyRepository()
         quizSettingsRepository = FakeQuizSettingsRepository(QuizSettings())
         quizAiClient = FakeQuizAiClient()
         reminderSettingsRepository = FakeReminderSettingsRepository(ReminderSettings())
@@ -88,6 +101,15 @@ class SettingsViewModelTest {
             zoneId = zoneId,
         )
 
+    private fun createCategoryDifficultyCoordinator() =
+        CategoryDifficultyCoordinator(
+            dailyQuizRepository = dailyQuizRepository,
+            categoryDifficultyRepository = categoryDifficultyRepository,
+            quizSettingsRepository = quizSettingsRepository,
+            transactionRunner = TransactionRunner.Direct,
+            clock = fixedClock,
+        )
+
     private fun createViewModel() =
         SettingsViewModel(
             apiKeyStore = apiKeyStore,
@@ -95,8 +117,8 @@ class SettingsViewModelTest {
             quizAiClient = quizAiClient,
             reminderSettingsRepository = reminderSettingsRepository,
             dailyReminderScheduler = reminderScheduler,
-            localBackupCoordinator = createBackupCoordinator(),
-            backupDocumentIo = documentIo,
+            backupServices = BackupServices(createBackupCoordinator(), documentIo),
+            categoryDifficultyCoordinator = createCategoryDifficultyCoordinator(),
             degradedEventLogger = degradedEventLogger,
         )
 
@@ -147,6 +169,56 @@ class SettingsViewModelTest {
         assertEquals("unsaved-invalid model/", state.quizGeneratorModelId)
         assertEquals(FeedbackTone.SUCCESS, state.targetBandFeedback?.tone)
     }
+
+    @Test
+    fun loweringTargetBandClampsAdaptiveLevelsRaisingPreservesAndResetRestoresTarget() =
+        runTest {
+            categoryDifficultyRepository.upsertAll(
+                listOf(
+                    CategoryDifficulty(
+                        QuestionCategory.VOCABULARY,
+                        AdaptiveBand.BAND_5_5,
+                        consecutiveHighScoreCount = 1,
+                    ),
+                    CategoryDifficulty(QuestionCategory.GRAMMAR, AdaptiveBand.BAND_8_0, consecutiveHighScoreCount = 1),
+                    CategoryDifficulty(QuestionCategory.PARAPHRASING, AdaptiveBand.BAND_7_0),
+                    CategoryDifficulty(QuestionCategory.READING, AdaptiveBand.BAND_7_5),
+                ),
+            )
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onTargetBandSelected(TargetBand.BAND_6_5)
+            advanceUntilIdle()
+
+            val afterLower = categoryDifficultyRepository.getAll().associateBy { it.category }
+            assertEquals(AdaptiveBand.BAND_5_5, afterLower[QuestionCategory.VOCABULARY]?.currentBand)
+            assertEquals(AdaptiveBand.BAND_6_5, afterLower[QuestionCategory.GRAMMAR]?.currentBand)
+            assertEquals(AdaptiveBand.BAND_6_5, afterLower[QuestionCategory.PARAPHRASING]?.currentBand)
+            assertEquals(AdaptiveBand.BAND_6_5, afterLower[QuestionCategory.READING]?.currentBand)
+            assertEquals(
+                AdaptiveBand.BAND_5_5,
+                viewModel.uiState.value.categoryDifficultySnapshot
+                    ?.bandFor(QuestionCategory.VOCABULARY),
+            )
+
+            viewModel.onTargetBandSelected(TargetBand.BAND_8_0)
+            advanceUntilIdle()
+
+            val afterRaise = categoryDifficultyRepository.getAll().associateBy { it.category }
+            assertEquals(AdaptiveBand.BAND_5_5, afterRaise[QuestionCategory.VOCABULARY]?.currentBand)
+            assertEquals(AdaptiveBand.BAND_6_5, afterRaise[QuestionCategory.GRAMMAR]?.currentBand)
+
+            viewModel.onResetAdaptiveDifficulties()
+            advanceUntilIdle()
+
+            assertTrue(categoryDifficultyRepository.getAll().all { it.currentBand == AdaptiveBand.BAND_8_0 })
+            assertEquals(
+                FeedbackTone.SUCCESS,
+                viewModel.uiState.value.targetBandFeedback
+                    ?.tone,
+            )
+        }
 
     @Test
     fun savesApiKeyClearsInputFieldAndUpdatesStatus() {
@@ -673,6 +745,44 @@ class SettingsViewModelTest {
         ): QuizAiResult<Unit> {
             calls.add(modelId to apiKey)
             return resultsByModel[modelId] ?: nextResult
+        }
+    }
+
+    private class FakeDailyQuizRepository : DailyQuizRepository {
+        private val state = MutableStateFlow<Map<String, DailyQuiz>>(emptyMap())
+
+        override fun observeAll(): Flow<List<DailyQuiz>> =
+            state.map { map -> map.values.sortedByDescending { it.dateKey } }
+
+        override fun observeByDate(dateKey: String): Flow<DailyQuiz?> = state.map { it[dateKey] }
+
+        override suspend fun getAll(): List<DailyQuiz> = state.value.values.sortedByDescending { it.dateKey }
+
+        override suspend fun getByDate(dateKey: String): DailyQuiz? = state.value[dateKey]
+
+        override suspend fun upsert(quiz: DailyQuiz) {
+            state.value = state.value + (quiz.dateKey to quiz)
+        }
+
+        override suspend fun deleteByDate(dateKey: String) {
+            state.value = state.value - dateKey
+        }
+    }
+
+    private class FakeCategoryDifficultyRepository : CategoryDifficultyRepository {
+        private val state = MutableStateFlow<Map<QuestionCategory, CategoryDifficulty>>(emptyMap())
+
+        override fun observeAll(): Flow<List<CategoryDifficulty>> =
+            state.map { map -> map.values.sortedBy { it.category.ordinal } }
+
+        override suspend fun getAll(): List<CategoryDifficulty> = state.value.values.sortedBy { it.category.ordinal }
+
+        override suspend fun upsertAll(difficulties: List<CategoryDifficulty>) {
+            state.value = state.value + difficulties.associateBy { it.category }
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyMap()
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.dailydraft.app.ui.history
 
+import com.dailydraft.app.domain.model.CategoryDifficultySnapshot
 import com.dailydraft.app.domain.model.DailyQuiz
 import com.dailydraft.app.domain.model.QuizHistoryStats
 import com.dailydraft.app.domain.model.TrendWindow
@@ -12,6 +13,7 @@ data class HistoryUiState(
     val selectedWindow: TrendWindow = TrendWindow.RECENT_7,
     val weaknessTrend: WeaknessTrendReport = EMPTY_TREND,
     val quizWeaknessLabels: Map<String, List<String>> = emptyMap(),
+    val categoryDifficultySnapshot: CategoryDifficultySnapshot? = null,
 ) {
     companion object {
         val EMPTY_STATS =
