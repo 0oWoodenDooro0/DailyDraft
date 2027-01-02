@@ -420,6 +420,52 @@ class QuestionVocabularyCoordinatorTest {
         }
 
     @Test
+    fun unfamiliarMarkPostCompletionSameDayClearsFirstHighScoreStreak() =
+        runTest {
+            difficultyRepository.upsertAll(
+                QuestionCategory.entries.map { category ->
+                    CategoryDifficulty(
+                        category = category,
+                        currentBand = AdaptiveBand.BAND_6_5,
+                        consecutiveHighScoreCount = 0,
+                        lastScorePercent = 70,
+                        lastDelta = DifficultyDelta.HELD,
+                        updatedAt = initialMillis - 10_000L,
+                    )
+                },
+            )
+            val quiz =
+                sampleQuiz(
+                    dateKey = "2027-01-02",
+                    completedAt = null,
+                    selfChecked = false,
+                    questions =
+                        listOf(
+                            sampleQuestion(index = 0, category = QuestionCategory.VOCABULARY, selectedOptionIndex = 0),
+                        ),
+                )
+            quizRepository.upsert(quiz)
+
+            dailyQuizCoordinator.revealSelfCheck(dateKey = "2027-01-02", currentDraft = "Done")
+            val afterFirstHigh = difficultyRepository.getAll().first { it.category == QuestionCategory.VOCABULARY }
+            assertEquals(AdaptiveBand.BAND_6_5, afterFirstHigh.currentBand)
+            assertEquals(DifficultyDelta.HELD, afterFirstHigh.lastDelta)
+            assertEquals(1, afterFirstHigh.consecutiveHighScoreCount)
+
+            clock.millisValue += 5_000L
+            coordinator.toggleQuestionUnfamiliarWord(
+                dateKey = "2027-01-02",
+                questionIndex = 0,
+                rawWord = "esoteric",
+            )
+
+            val cleared = difficultyRepository.getAll().first { it.category == QuestionCategory.VOCABULARY }
+            assertEquals(AdaptiveBand.BAND_6_5, cleared.currentBand)
+            assertEquals(DifficultyDelta.HELD, cleared.lastDelta)
+            assertEquals(0, cleared.consecutiveHighScoreCount)
+        }
+
+    @Test
     fun postCompletionMarkIgnoresManualResetHistoricalDatesAndNonVocabCategories() =
         runTest {
             val completedAt = initialMillis

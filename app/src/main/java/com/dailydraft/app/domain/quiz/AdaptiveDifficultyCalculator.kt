@@ -140,15 +140,21 @@ object AdaptiveDifficultyCalculator {
         val vocabIndex = currentStates.indexOfFirst { it.category == QuestionCategory.VOCABULARY }
         if (vocabIndex < 0) return null
         val vocabState = currentStates[vocabIndex]
-        if (vocabState.lastDelta != DifficultyDelta.STEPPED_UP ||
-            vocabState.updatedAt < completedAtMillis ||
-            vocabState.currentBand == AdaptiveBand.BAND_5_0
-        ) {
+        if (vocabState.updatedAt < completedAtMillis) {
+            return null
+        }
+        val canRevertStepUp =
+            vocabState.lastDelta == DifficultyDelta.STEPPED_UP &&
+                vocabState.currentBand != AdaptiveBand.BAND_5_0
+        val canClearHighScoreStreak =
+            vocabState.lastDelta == DifficultyDelta.HELD &&
+                vocabState.consecutiveHighScoreCount > 0
+        if (!canRevertStepUp && !canClearHighScoreStreak) {
             return null
         }
         val reverted =
             vocabState.copy(
-                currentBand = vocabState.currentBand.stepDown(),
+                currentBand = if (canRevertStepUp) vocabState.currentBand.stepDown() else vocabState.currentBand,
                 consecutiveHighScoreCount = 0,
                 lastDelta = DifficultyDelta.HELD,
                 updatedAt = updatedAt,

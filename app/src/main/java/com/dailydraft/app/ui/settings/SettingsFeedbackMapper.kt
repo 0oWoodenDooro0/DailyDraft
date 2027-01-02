@@ -82,30 +82,19 @@ internal suspend fun probeConfiguredModels(
     }
 }
 
-internal fun exportSuccessFeedback(summary: BackupSummary): SettingsFeedback {
-    val quizCount = summary.dailyQuizCount
-    val quizLabel = if (quizCount == 1) "daily quiz" else "daily quizzes"
-    val vocabCount = summary.vocabularyEntryCount
-    val vocabLabel = if (vocabCount == 1) "vocabulary entry" else "vocabulary entries"
-    return SettingsFeedback(
+internal fun exportSuccessFeedback(summary: BackupSummary): SettingsFeedback =
+    SettingsFeedback(
         message =
-            "Exported $quizCount $quizLabel (${summary.completedQuizCount} completed) " +
-                "and $vocabCount $vocabLabel. Your Gemini API key was excluded for safety.",
+            "Exported ${formatBackupCounts(summary)}. Your Gemini API key was excluded for safety.",
         tone = FeedbackTone.SUCCESS,
     )
-}
 
 internal fun restoreOutcomeFeedback(outcome: RestoreOutcome): SettingsFeedback =
     when (outcome) {
         is RestoreOutcome.Success -> {
-            val quizCount = outcome.summary.dailyQuizCount
-            val quizLabel = if (quizCount == 1) "daily quiz" else "daily quizzes"
-            val vocabCount = outcome.summary.vocabularyEntryCount
-            val vocabLabel = if (vocabCount == 1) "vocabulary entry" else "vocabulary entries"
             SettingsFeedback(
                 message =
-                    "Restored $quizCount $quizLabel (${outcome.summary.completedQuizCount} completed) " +
-                        "and $vocabCount $vocabLabel. Your existing API key was kept unchanged.",
+                    "Restored ${formatBackupCounts(outcome.summary)}. Your existing API key was kept unchanged.",
                 tone = FeedbackTone.SUCCESS,
             )
         }
@@ -124,6 +113,14 @@ internal fun restoreOutcomeFeedback(outcome: RestoreOutcome): SettingsFeedback =
             )
         }
     }
+
+private fun formatBackupCounts(summary: BackupSummary): String {
+    val quizCount = summary.dailyQuizCount
+    val quizLabel = if (quizCount == 1) "daily quiz" else "daily quizzes"
+    val vocabCount = summary.vocabularyEntryCount
+    val vocabLabel = if (vocabCount == 1) "vocabulary entry" else "vocabulary entries"
+    return "$quizCount $quizLabel (${summary.completedQuizCount} completed) and $vocabCount $vocabLabel"
+}
 
 private fun connectionFailureFeedback(
     label: String,

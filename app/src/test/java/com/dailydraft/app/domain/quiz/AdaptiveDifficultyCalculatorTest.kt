@@ -13,6 +13,7 @@ import com.dailydraft.app.domain.model.TranslationPrompt
 import com.dailydraft.app.domain.model.TranslationVerdict
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -492,6 +493,40 @@ class AdaptiveDifficultyCalculatorTest {
                 currentStates = atFloor,
                 completedAtMillis = 1_000L,
                 updatedAt = 1_050L,
+            ),
+        )
+        // Clears 1-quiz high-score streak when HELD after same-quiz completion
+        val heldWithStreak =
+            AdaptiveDifficultyCalculator.initialStates(TargetBand.BAND_7_5, updatedAt = 500L).map {
+                if (it.category == QuestionCategory.VOCABULARY) {
+                    it.copy(
+                        currentBand = AdaptiveBand.BAND_6_5,
+                        consecutiveHighScoreCount = 1,
+                        lastScorePercent = 100,
+                        lastDelta = DifficultyDelta.HELD,
+                        updatedAt = 1_000L,
+                    )
+                } else {
+                    it
+                }
+            }
+        val clearedStreak =
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = heldWithStreak,
+                completedAtMillis = 1_000L,
+                updatedAt = 1_050L,
+            )
+        assertNotNull(clearedStreak)
+        val vocabCleared = clearedStreak!!.first { it.category == QuestionCategory.VOCABULARY }
+        assertEquals(AdaptiveBand.BAND_6_5, vocabCleared.currentBand)
+        assertEquals(DifficultyDelta.HELD, vocabCleared.lastDelta)
+        assertEquals(0, vocabCleared.consecutiveHighScoreCount)
+        // Idempotent once streak is already 0
+        assertNull(
+            AdaptiveDifficultyCalculator.revertVocabularyStepUpIfEligible(
+                currentStates = clearedStreak,
+                completedAtMillis = 1_000L,
+                updatedAt = 1_100L,
             ),
         )
     }
