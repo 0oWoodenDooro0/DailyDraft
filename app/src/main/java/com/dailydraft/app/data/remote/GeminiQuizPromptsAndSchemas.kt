@@ -6,7 +6,6 @@ import com.dailydraft.app.domain.model.QuestionCategory
 import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.quiz.QuizGenerationContext
-import com.dailydraft.app.domain.quiz.QuizGenerationResponseParser
 import com.dailydraft.app.domain.vocab.VocabularyWordNormalizer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -111,8 +110,6 @@ internal object GeminiQuizPromptsAndSchemas {
                         "options",
                         buildJsonObject {
                             put("type", "ARRAY")
-                            put("minItems", QuizGenerationResponseParser.EXPECTED_OPTION_COUNT)
-                            put("maxItems", QuizGenerationResponseParser.EXPECTED_OPTION_COUNT)
                             put("items", buildJsonObject { put("type", "STRING") })
                         },
                     )
@@ -122,8 +119,6 @@ internal object GeminiQuizPromptsAndSchemas {
                         "keyVocabulary",
                         buildJsonObject {
                             put("type", "ARRAY")
-                            put("minItems", 3)
-                            put("maxItems", QuizGenerationResponseParser.MAX_KEY_VOCABULARY_COUNT)
                             put("items", KEY_VOCABULARY_ITEM_SCHEMA)
                         },
                     )
@@ -178,8 +173,6 @@ internal object GeminiQuizPromptsAndSchemas {
                         "questions",
                         buildJsonObject {
                             put("type", "ARRAY")
-                            put("minItems", QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT)
-                            put("maxItems", QuizGenerationResponseParser.EXPECTED_QUESTION_COUNT)
                             put("items", QUESTION_ITEM_SCHEMA)
                         },
                     )

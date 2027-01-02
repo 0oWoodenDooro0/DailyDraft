@@ -126,16 +126,19 @@ class GeminiQuizClientTest {
             assertEquals("MEDIUM", genConfig["thinkingConfig"]!!.jsonObject["thinkingLevel"]!!.jsonPrimitive.content)
             val schema = genConfig["responseSchema"]!!.jsonObject
             assertEquals("OBJECT", schema["type"]!!.jsonPrimitive.content)
+            val questionsSchema = schema["properties"]!!.jsonObject["questions"]!!.jsonObject
+            assertNull(questionsSchema["minItems"])
+            assertNull(questionsSchema["maxItems"])
             val questionProps =
-                schema["properties"]!!
-                    .jsonObject["questions"]!!
-                    .jsonObject["items"]!!
+                questionsSchema["items"]!!
                     .jsonObject["properties"]!!
                     .jsonObject
             assertNotNull(questionProps["focusArea"])
+            val keyVocabSchema = questionProps["keyVocabulary"]!!.jsonObject
+            assertNull(keyVocabSchema["minItems"])
+            assertNull(keyVocabSchema["maxItems"])
             val keyVocabProps =
-                questionProps["keyVocabulary"]!!
-                    .jsonObject["items"]!!
+                keyVocabSchema["items"]!!
                     .jsonObject["properties"]!!
                     .jsonObject
             assertNotNull(keyVocabProps["word"])
