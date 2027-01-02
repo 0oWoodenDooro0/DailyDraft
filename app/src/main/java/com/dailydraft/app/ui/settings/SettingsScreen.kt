@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dailydraft.app.data.work.hasPostNotificationsPermission
+import com.dailydraft.app.domain.model.TargetBand
 
 @Composable
 fun SettingsRoute(
@@ -56,10 +57,6 @@ fun SettingsRoute(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { viewModel.onBackupAction(BackupAction.SelectFileForRestore(it.toString())) }
         }
-    val exportDiaryTextLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            uri?.let { viewModel.onBackupAction(BackupAction.ExportPlainText(it.toString())) }
-        }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onReminderAction(
@@ -69,12 +66,13 @@ fun SettingsRoute(
 
     SettingsScreen(
         uiState = uiState,
+        onTargetBandSelected = viewModel::onTargetBandSelected,
         onApiKeyInputChanged = { viewModel.onApiKeyAction(ApiKeyAction.InputChanged(it)) },
         onToggleApiKeyVisibility = { viewModel.onApiKeyAction(ApiKeyAction.ToggleVisibility) },
         onSaveApiKey = { viewModel.onApiKeyAction(ApiKeyAction.Save) },
         onClearApiKey = { viewModel.onApiKeyAction(ApiKeyAction.Clear) },
-        onStandardModelIdChanged = { viewModel.onModelAction(ModelAction.StandardIdChanged(it)) },
-        onDeeperModelIdChanged = { viewModel.onModelAction(ModelAction.DeeperIdChanged(it)) },
+        onGeneratorModelIdChanged = { viewModel.onModelAction(ModelAction.GeneratorIdChanged(it)) },
+        onEvaluatorModelIdChanged = { viewModel.onModelAction(ModelAction.EvaluatorIdChanged(it)) },
         onSaveModels = { viewModel.onModelAction(ModelAction.Save) },
         onResetModelsToDefaults = { viewModel.onModelAction(ModelAction.ResetDefaults) },
         onTestConnection = viewModel::onTestConnection,
@@ -94,7 +92,6 @@ fun SettingsRoute(
         },
         onExportBackupClick = { exportBackupLauncher.launch(viewModel.suggestedBackupFileName()) },
         onRestoreBackupClick = { restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-        onExportDiaryTextClick = { exportDiaryTextLauncher.launch(viewModel.suggestedDiaryTextFileName()) },
         onConfirmRestore = { viewModel.onBackupAction(BackupAction.ConfirmRestore) },
         onDismissRestorePreview = { viewModel.onBackupAction(BackupAction.DismissRestorePreview) },
         modifier = modifier,
@@ -105,12 +102,13 @@ fun SettingsRoute(
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
+    onTargetBandSelected: (TargetBand) -> Unit,
     onApiKeyInputChanged: (String) -> Unit,
     onToggleApiKeyVisibility: () -> Unit,
     onSaveApiKey: () -> Unit,
     onClearApiKey: () -> Unit,
-    onStandardModelIdChanged: (String) -> Unit,
-    onDeeperModelIdChanged: (String) -> Unit,
+    onGeneratorModelIdChanged: (String) -> Unit,
+    onEvaluatorModelIdChanged: (String) -> Unit,
     onSaveModels: () -> Unit,
     onResetModelsToDefaults: () -> Unit,
     onTestConnection: () -> Unit,
@@ -118,7 +116,6 @@ fun SettingsScreen(
     onReminderTimeChanged: (hour: Int, minute: Int) -> Unit,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
-    onExportDiaryTextClick: () -> Unit,
     onConfirmRestore: () -> Unit,
     onDismissRestorePreview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -136,6 +133,10 @@ fun SettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            TargetBandCard(
+                uiState = uiState,
+                onTargetBandSelected = onTargetBandSelected,
+            )
             ApiKeyCard(
                 uiState = uiState,
                 onApiKeyInputChanged = onApiKeyInputChanged,
@@ -145,8 +146,8 @@ fun SettingsScreen(
             )
             ModelSettingsCard(
                 uiState = uiState,
-                onStandardModelIdChanged = onStandardModelIdChanged,
-                onDeeperModelIdChanged = onDeeperModelIdChanged,
+                onGeneratorModelIdChanged = onGeneratorModelIdChanged,
+                onEvaluatorModelIdChanged = onEvaluatorModelIdChanged,
                 onSaveModels = onSaveModels,
                 onResetModelsToDefaults = onResetModelsToDefaults,
             )
@@ -163,7 +164,6 @@ fun SettingsScreen(
                 uiState = uiState,
                 onExportBackupClick = onExportBackupClick,
                 onRestoreBackupClick = onRestoreBackupClick,
-                onExportDiaryTextClick = onExportDiaryTextClick,
             )
             PrivacyNote()
             Spacer(modifier = Modifier.height(8.dp))

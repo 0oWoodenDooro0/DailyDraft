@@ -5,13 +5,12 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
-import com.dailydraft.app.domain.repository.JournalRepository
+import com.dailydraft.app.domain.repository.DailyQuizRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
-import com.dailydraft.app.domain.text.TodayDraftSelector
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.flow.first
 import java.time.Clock
+import java.time.LocalDate
 
 @HiltWorker
 class DailyReminderWorker
@@ -20,7 +19,7 @@ class DailyReminderWorker
         @Assisted appContext: Context,
         @Assisted workerParams: WorkerParameters,
         private val reminderSettingsRepository: ReminderSettingsRepository,
-        private val journalRepository: JournalRepository,
+        private val dailyQuizRepository: DailyQuizRepository,
         private val notifier: DailyReminderNotifier,
         private val scheduler: DailyReminderScheduler,
         private val clock: Clock,
@@ -31,17 +30,10 @@ class DailyReminderWorker
                 return Result.success()
             }
 
-            val (startOfTodayMillis, startOfTomorrowMillis) =
-                TodayDraftSelector.dayBounds(
-                    nowMillis = clock.millis(),
-                    zoneId = clock.zone,
-                )
-            val wroteEntryToday =
-                journalRepository.observeEntries().first().any { entry ->
-                    entry.createdAt in startOfTodayMillis until startOfTomorrowMillis
-                }
+            val todayDateKey = LocalDate.now(clock).toString()
+            val completedToday = dailyQuizRepository.getByDate(todayDateKey)?.isCompleted == true
 
-            if (!wroteEntryToday) {
+            if (!completedToday) {
                 notifier.showDailyReminderNotification()
             }
 

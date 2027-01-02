@@ -6,13 +6,15 @@ import com.dailydraft.app.domain.backup.BackupDocumentIo
 import com.dailydraft.app.domain.backup.BackupParseResult
 import com.dailydraft.app.domain.backup.LocalBackupCoordinator
 import com.dailydraft.app.domain.backup.RestoreOutcome
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.quiz.QuizAiClient
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
 import com.dailydraft.app.domain.repository.ApiKeyStore
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
-import com.dailydraft.app.domain.review.ReviewAiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +29,8 @@ class SettingsViewModel
     @Inject
     constructor(
         private val apiKeyStore: ApiKeyStore,
-        private val modelSettingsRepository: ModelSettingsRepository,
-        private val reviewAiClient: ReviewAiClient,
+        private val quizSettingsRepository: QuizSettingsRepository,
+        private val quizAiClient: QuizAiClient,
         private val reminderSettingsRepository: ReminderSettingsRepository,
         private val dailyReminderScheduler: DailyReminderScheduler,
         private val localBackupCoordinator: LocalBackupCoordinator,
@@ -38,13 +40,14 @@ class SettingsViewModel
         private val _uiState =
             MutableStateFlow(
                 run {
-                    val modelSettings = modelSettingsRepository.getSettings()
+                    val quizSettings = quizSettingsRepository.getQuizSettings()
                     val reminderSettings = reminderSettingsRepository.getReminderSettings()
                     SettingsUiState(
                         hasSavedApiKey = apiKeyStore.hasApiKey(),
                         apiKeyInput = "",
-                        standardModelId = modelSettings.standardModelId,
-                        deeperModelId = modelSettings.deeperModelId,
+                        targetBand = quizSettings.targetBand,
+                        quizGeneratorModelId = quizSettings.quizGeneratorModelId,
+                        translationEvaluatorModelId = quizSettings.translationEvaluatorModelId,
                         reminderEnabled = reminderSettings.enabled,
                         reminderHour = reminderSettings.hour,
                         reminderMinute = reminderSettings.minute,
@@ -110,62 +113,103 @@ class SettingsViewModel
             }
         }
 
+        // Intentional persistence fault-isolation boundary: unexpected failures emit non-secret DEGRADED logs.
+        @Suppress("TooGenericExceptionCaught")
+        fun onTargetBandSelected(targetBand: TargetBand) {
+            val currentPersisted = quizSettingsRepository.getQuizSettings()
+            try {
+                quizSettingsRepository.saveQuizSettings(currentPersisted.copy(targetBand = targetBand))
+                _uiState.update {
+                    it.copy(
+                        targetBand = targetBand,
+                        targetBandFeedback =
+                            SettingsFeedback(
+                                message = "Target band updated to ${targetBand.label}. Applies to new quizzes.",
+                                tone = FeedbackTone.SUCCESS,
+                            ),
+                    )
+                }
+            } catch (e: Exception) {
+                degradedEventLogger.warn(
+                    LOG_TAG,
+                    "status=\"DEGRADED\" event=\"target_band_save_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+                )
+                _uiState.update {
+                    it.copy(
+                        targetBandFeedback =
+                            SettingsFeedback(
+                                message = "Could not save target band preference.",
+                                tone = FeedbackTone.ERROR,
+                            ),
+                    )
+                }
+            }
+        }
+
+        // Intentional persistence fault-isolation boundary: validation & storage failures map to user feedback.
+        @Suppress("TooGenericExceptionCaught")
         fun onModelAction(action: ModelAction) {
             when (action) {
-                is ModelAction.StandardIdChanged -> {
-                    _uiState.update { it.copy(standardModelId = action.value, modelFeedback = null) }
+                is ModelAction.GeneratorIdChanged -> {
+                    _uiState.update { it.copy(quizGeneratorModelId = action.value, modelFeedback = null) }
                 }
 
-                is ModelAction.DeeperIdChanged -> {
-                    _uiState.update { it.copy(deeperModelId = action.value, modelFeedback = null) }
+                is ModelAction.EvaluatorIdChanged -> {
+                    _uiState.update { it.copy(translationEvaluatorModelId = action.value, modelFeedback = null) }
                 }
 
                 ModelAction.Save -> {
                     val state = _uiState.value
-                    modelSettingsRepository
-                        .saveSettings(
-                            standardModelId = state.standardModelId,
-                            deeperModelId = state.deeperModelId,
-                        ).fold(
-                            onSuccess = { saved ->
-                                _uiState.update {
-                                    it.copy(
-                                        standardModelId = saved.standardModelId,
-                                        deeperModelId = saved.deeperModelId,
-                                        modelFeedback =
-                                            SettingsFeedback(
-                                                message = "Model settings saved.",
-                                                tone = FeedbackTone.SUCCESS,
-                                            ),
-                                        connectionTestFeedback = null,
-                                    )
-                                }
-                            },
-                            onFailure = { error ->
-                                _uiState.update {
-                                    it.copy(
-                                        modelFeedback =
-                                            SettingsFeedback(
-                                                message = error.message ?: "Invalid model settings.",
-                                                tone = FeedbackTone.ERROR,
-                                            ),
-                                    )
-                                }
-                            },
+                    val trimmedGenerator = state.quizGeneratorModelId.trim()
+                    val trimmedEvaluator = state.translationEvaluatorModelId.trim()
+                    try {
+                        quizSettingsRepository.saveQuizSettings(
+                            QuizSettings(
+                                targetBand = quizSettingsRepository.getQuizSettings().targetBand,
+                                quizGeneratorModelId = trimmedGenerator,
+                                translationEvaluatorModelId = trimmedEvaluator,
+                            ),
                         )
+                        _uiState.update {
+                            it.copy(
+                                quizGeneratorModelId = trimmedGenerator,
+                                translationEvaluatorModelId = trimmedEvaluator,
+                                modelFeedback = SettingsFeedback("Model settings saved.", FeedbackTone.SUCCESS),
+                                connectionTestFeedback = null,
+                            )
+                        }
+                    } catch (e: IllegalArgumentException) {
+                        _uiState.update {
+                            it.copy(
+                                modelFeedback =
+                                    SettingsFeedback(
+                                        message = e.message ?: "Invalid model settings.",
+                                        tone = FeedbackTone.ERROR,
+                                    ),
+                            )
+                        }
+                    } catch (e: Exception) {
+                        degradedEventLogger.warn(
+                            LOG_TAG,
+                            "status=\"DEGRADED\" event=\"model_settings_save_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+                        )
+                        _uiState.update {
+                            it.copy(
+                                modelFeedback = SettingsFeedback("Could not save model settings.", FeedbackTone.ERROR),
+                            )
+                        }
+                    }
                 }
 
                 ModelAction.ResetDefaults -> {
-                    val defaults = modelSettingsRepository.resetToDefaults()
+                    val currentBand = quizSettingsRepository.getQuizSettings().targetBand
+                    val defaults = QuizSettings(targetBand = currentBand)
+                    quizSettingsRepository.saveQuizSettings(defaults)
                     _uiState.update {
                         it.copy(
-                            standardModelId = defaults.standardModelId,
-                            deeperModelId = defaults.deeperModelId,
-                            modelFeedback =
-                                SettingsFeedback(
-                                    message = "Models reset to defaults.",
-                                    tone = FeedbackTone.SUCCESS,
-                                ),
+                            quizGeneratorModelId = defaults.quizGeneratorModelId,
+                            translationEvaluatorModelId = defaults.translationEvaluatorModelId,
+                            modelFeedback = SettingsFeedback("Models reset to defaults.", FeedbackTone.SUCCESS),
                             connectionTestFeedback = null,
                         )
                     }
@@ -181,13 +225,13 @@ class SettingsViewModel
                 currentState.apiKeyInput.trim().ifEmpty {
                     apiKeyStore.getApiKey()?.trim().orEmpty()
                 }
-            val standardModel = currentState.standardModelId.trim()
-            val deeperModel = currentState.deeperModelId.trim()
+            val generatorModel = currentState.quizGeneratorModelId.trim()
+            val evaluatorModel = currentState.translationEvaluatorModelId.trim()
             val validationError =
                 validateConnectionInputs(
                     candidateKey = candidateKey,
-                    standardModel = standardModel,
-                    deeperModel = deeperModel,
+                    generatorModel = generatorModel,
+                    evaluatorModel = evaluatorModel,
                 )
             if (validationError != null) {
                 _uiState.update { it.copy(connectionTestFeedback = validationError) }
@@ -198,10 +242,10 @@ class SettingsViewModel
                 _uiState.update { it.copy(isTestingConnection = true, connectionTestFeedback = null) }
                 val feedback =
                     probeConfiguredModels(
-                        reviewAiClient = reviewAiClient,
+                        quizAiClient = quizAiClient,
                         apiKey = candidateKey,
-                        standardModel = standardModel,
-                        deeperModel = deeperModel,
+                        generatorModel = generatorModel,
+                        evaluatorModel = evaluatorModel,
                     )
                 _uiState.update { it.copy(isTestingConnection = false, connectionTestFeedback = feedback) }
             }
@@ -214,7 +258,14 @@ class SettingsViewModel
                 }
 
                 ReminderAction.PermissionDenied -> {
-                    handleReminderPermissionDenied()
+                    val current = _uiState.value
+                    val disabled =
+                        ReminderSettings(enabled = false, hour = current.reminderHour, minute = current.reminderMinute)
+                    reminderSettingsRepository.saveReminderSettings(disabled)
+                    dailyReminderScheduler.cancel()
+                    _uiState.update {
+                        it.copy(reminderEnabled = false, showReminderPermissionWarning = true, reminderFeedback = null)
+                    }
                 }
 
                 is ReminderAction.NotificationPermissionChanged -> {
@@ -231,45 +282,14 @@ class SettingsViewModel
 
         fun onBackupAction(action: BackupAction) {
             when (action) {
-                is BackupAction.ExportJson -> {
-                    runBackupExport(
-                        uriString = action.uriString,
-                        produceContent = { localBackupCoordinator.exportBackupJson() },
-                        successMessage = "Local backup exported. Your Gemini API key was excluded for safety.",
-                        writeFailureFallback = "Could not export backup.",
-                        unexpectedFailureMessage = "Could not export local backup.",
-                        degradedEventName = "backup_export_json_failed",
-                    )
-                }
-
-                is BackupAction.ExportPlainText -> {
-                    runBackupExport(
-                        uriString = action.uriString,
-                        produceContent = { localBackupCoordinator.exportPlainTextDiary() },
-                        successMessage = "Diary exported as plain text.",
-                        writeFailureFallback = "Could not export diary text.",
-                        unexpectedFailureMessage = "Could not export diary as plain text.",
-                        degradedEventName = "backup_export_plain_text_failed",
-                    )
-                }
-
-                is BackupAction.SelectFileForRestore -> {
-                    handleRestoreSelection(action.uriString)
-                }
-
-                BackupAction.DismissRestorePreview -> {
-                    _uiState.update { it.copy(pendingRestorePreview = null) }
-                }
-
-                BackupAction.ConfirmRestore -> {
-                    handleConfirmRestore()
-                }
+                is BackupAction.ExportJson -> handleExportJson(action.uriString)
+                is BackupAction.SelectFileForRestore -> handleRestoreSelection(action.uriString)
+                BackupAction.DismissRestorePreview -> _uiState.update { it.copy(pendingRestorePreview = null) }
+                BackupAction.ConfirmRestore -> handleConfirmRestore()
             }
         }
 
         fun suggestedBackupFileName(): String = localBackupCoordinator.suggestedBackupFileName()
-
-        fun suggestedDiaryTextFileName(): String = localBackupCoordinator.suggestedDiaryTextFileName()
 
         private fun updateReminderEnabled(enabled: Boolean) {
             val current = _uiState.value
@@ -289,17 +309,6 @@ class SettingsViewModel
                     showReminderPermissionWarning = if (enabled) false else it.showReminderPermissionWarning,
                     reminderFeedback = SettingsFeedback(message = message, tone = FeedbackTone.SUCCESS),
                 )
-            }
-        }
-
-        private fun handleReminderPermissionDenied() {
-            val current = _uiState.value
-            val disabled =
-                ReminderSettings(enabled = false, hour = current.reminderHour, minute = current.reminderMinute)
-            reminderSettingsRepository.saveReminderSettings(disabled)
-            dailyReminderScheduler.cancel()
-            _uiState.update {
-                it.copy(reminderEnabled = false, showReminderPermissionWarning = true, reminderFeedback = null)
             }
         }
 
@@ -338,25 +347,23 @@ class SettingsViewModel
         // Intentional fault-isolation boundary: CancellationException is rethrown and fatal Errors
         // propagate, while unexpected failures log a non-secret DEGRADED event (no exception messages).
         @Suppress("TooGenericExceptionCaught")
-        private fun runBackupExport(
-            uriString: String,
-            produceContent: suspend () -> String,
-            successMessage: String,
-            writeFailureFallback: String,
-            unexpectedFailureMessage: String,
-            degradedEventName: String,
-        ) {
+        private fun handleExportJson(uriString: String) {
             if (_uiState.value.isBackupBusy) return
             viewModelScope.launch {
                 _uiState.update { it.copy(isBackupBusy = true, backupFeedback = null) }
                 val feedback =
                     try {
-                        val content = produceContent()
+                        val content = localBackupCoordinator.exportBackupJson()
                         backupDocumentIo.writeText(uriString, content).fold(
-                            onSuccess = { SettingsFeedback(message = successMessage, tone = FeedbackTone.SUCCESS) },
+                            onSuccess = {
+                                SettingsFeedback(
+                                    message = "Local backup exported. Your Gemini API key was excluded for safety.",
+                                    tone = FeedbackTone.SUCCESS,
+                                )
+                            },
                             onFailure = { error ->
                                 SettingsFeedback(
-                                    message = error.message ?: writeFailureFallback,
+                                    message = error.message ?: "Could not export backup.",
                                     tone = FeedbackTone.ERROR,
                                 )
                             },
@@ -366,9 +373,9 @@ class SettingsViewModel
                     } catch (e: Exception) {
                         degradedEventLogger.warn(
                             LOG_TAG,
-                            "status=\"DEGRADED\" event=\"$degradedEventName\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
+                            "status=\"DEGRADED\" event=\"backup_export_json_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
                         )
-                        SettingsFeedback(message = unexpectedFailureMessage, tone = FeedbackTone.ERROR)
+                        SettingsFeedback(message = "Could not export local backup.", tone = FeedbackTone.ERROR)
                     }
                 _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
             }
@@ -448,13 +455,14 @@ class SettingsViewModel
                 if (outcome is RestoreOutcome.InvalidBackup) {
                     _uiState.update { it.copy(isBackupBusy = false, backupFeedback = feedback) }
                 } else {
-                    val currentModels = modelSettingsRepository.getSettings()
+                    val currentQuiz = quizSettingsRepository.getQuizSettings()
                     val currentReminder = reminderSettingsRepository.getReminderSettings()
                     _uiState.update {
                         it.copy(
                             isBackupBusy = false,
-                            standardModelId = currentModels.standardModelId,
-                            deeperModelId = currentModels.deeperModelId,
+                            targetBand = currentQuiz.targetBand,
+                            quizGeneratorModelId = currentQuiz.quizGeneratorModelId,
+                            translationEvaluatorModelId = currentQuiz.translationEvaluatorModelId,
                             reminderEnabled = currentReminder.enabled,
                             reminderHour = currentReminder.hour,
                             reminderMinute = currentReminder.minute,

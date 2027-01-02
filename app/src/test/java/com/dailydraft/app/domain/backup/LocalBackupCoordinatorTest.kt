@@ -1,13 +1,10 @@
 package com.dailydraft.app.domain.backup
 
-import com.dailydraft.app.domain.model.DiaryEntry
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.Review
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.domain.model.ReviewSettings
-import com.dailydraft.app.domain.model.ReviewStatus
+import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.flow.Flow
@@ -26,28 +23,24 @@ class LocalBackupCoordinatorTest {
     private val fixedClock: Clock = Clock.fixed(Instant.parse("2026-12-29T01:30:00Z"), zoneId)
 
     @Test
-    fun suggestedFileNamesUseLocalDate() {
+    fun suggestedBackupFileNameUsesLocalDate() {
         val harness = Harness()
         assertEquals("dailydraft-backup-2026-12-29.json", harness.coordinator.suggestedBackupFileName())
-        assertEquals("dailydraft-diary-2026-12-29.txt", harness.coordinator.suggestedDiaryTextFileName())
     }
 
     @Test
-    fun exportBackupJsonIncludesAllTablesAndNonSecretSettingsWithoutAnyApiKeyField() =
+    fun exportBackupJsonIncludesQuizzesAndSettingsWithoutAnyApiKeyField() =
         runTest {
+            val validDoc = LocalBackupValidatorTest.validDocument()
             val harness =
                 Harness(
-                    initialSnapshot =
-                        LocalBackupValidatorTest.validDocument().let {
-                            BackupDatabaseSnapshot(
-                                it.diaryEntries,
-                                it.reviews,
-                                it.vocabularyItems,
-                                it.vocabularyUsages,
-                                it.weeklyDigests,
-                            )
-                        },
-                    modelSettings = ReviewSettings("custom-std", "custom-deep"),
+                    initialSnapshot = BackupDatabaseSnapshot(validDoc.dailyQuizzes),
+                    quizSettings =
+                        QuizSettings(
+                            targetBand = TargetBand.BAND_8_0,
+                            quizGeneratorModelId = "custom-gen",
+                            translationEvaluatorModelId = "custom-eval",
+                        ),
                     reminderSettings = ReminderSettings(enabled = true, hour = 20, minute = 45),
                 )
 
@@ -58,29 +51,50 @@ class LocalBackupCoordinatorTest {
             val parsed = harness.coordinator.prepareRestore(jsonText)
             assertTrue(parsed is BackupParseResult.Valid)
             val doc = (parsed as BackupParseResult.Valid).document
+            assertEquals(LocalBackupDocument.CURRENT_SCHEMA_VERSION, doc.schemaVersion)
             assertEquals(fixedClock.millis(), doc.exportedAtMillis)
-            assertEquals(BackupSettings("custom-std", "custom-deep", true, 20, 45), doc.settings)
-            assertEquals(2, doc.diaryEntries.size)
+            assertEquals(
+                BackupQuizSettings(
+                    targetBand = TargetBand.BAND_8_0.name,
+                    quizGeneratorModelId = "custom-gen",
+                    translationEvaluatorModelId = "custom-eval",
+                ),
+                doc.quizSettings,
+            )
+            assertEquals(BackupReminderSettings(enabled = true, hour = 20, minute = 45), doc.reminderSettings)
+            assertEquals(2, doc.dailyQuizzes.size)
         }
 
     @Test
-    fun confirmRestoreUpdatesSettingsAndSchedulesReminderWhenEnabled() =
+    fun confirmRestoreUpdatesQuizAndReminderSettingsAndSchedulesReminderWhenEnabled() =
         runTest {
             val harness =
                 Harness(
-                    modelSettings = ReviewSettings("old-std", "old-deep"),
+                    quizSettings = QuizSettings(TargetBand.BAND_6_5, "old-gen", "old-eval"),
                     reminderSettings = ReminderSettings(enabled = false, hour = 10, minute = 0),
                 )
             val doc =
                 LocalBackupValidatorTest.validDocument().copy(
-                    settings = BackupSettings("restored-std", "restored-deep", true, 22, 15),
+                    quizSettings =
+                        BackupQuizSettings(
+                            targetBand = TargetBand.BAND_8_0.name,
+                            quizGeneratorModelId = "restored-gen",
+                            translationEvaluatorModelId = "restored-eval",
+                        ),
+                    reminderSettings = BackupReminderSettings(enabled = true, hour = 22, minute = 15),
                 )
 
             val outcome = harness.coordinator.confirmRestore(doc)
 
             assertTrue(outcome is RestoreOutcome.Success)
+            val summary = (outcome as RestoreOutcome.Success).summary
+            assertEquals(2, summary.dailyQuizCount)
+            assertEquals(1, summary.completedQuizCount)
             assertEquals(1, harness.store.replaceCalls)
-            assertEquals(ReviewSettings("restored-std", "restored-deep"), harness.modelRepo.getSettings())
+            assertEquals(
+                QuizSettings(TargetBand.BAND_8_0, "restored-gen", "restored-eval"),
+                harness.quizSettingsRepo.getQuizSettings(),
+            )
             assertEquals(
                 ReminderSettings(enabled = true, hour = 22, minute = 15),
                 harness.reminderRepo.getReminderSettings(),
@@ -101,7 +115,7 @@ class LocalBackupCoordinatorTest {
                 )
             val doc =
                 LocalBackupValidatorTest.validDocument().copy(
-                    settings = BackupSettings("gemini-3.5-flash-lite", "gemini-3-flash-preview", false, 21, 0),
+                    reminderSettings = BackupReminderSettings(enabled = false, hour = 21, minute = 0),
                 )
 
             val outcome = harness.coordinator.confirmRestore(doc)
@@ -114,22 +128,21 @@ class LocalBackupCoordinatorTest {
     @Test
     fun confirmRestoreRejectsInvalidDocumentWithoutTouchingStoreOrSettings() =
         runTest {
+            val initialQuizSettings = QuizSettings(TargetBand.BAND_6_5, "keep-gen", "keep-eval")
+            val initialReminder = ReminderSettings(enabled = true, hour = 8, minute = 0)
             val harness =
                 Harness(
-                    modelSettings = ReviewSettings("keep-std", "keep-deep"),
-                    reminderSettings = ReminderSettings(enabled = true, hour = 8, minute = 0),
+                    quizSettings = initialQuizSettings,
+                    reminderSettings = initialReminder,
                 )
-            val invalidDoc = LocalBackupValidatorTest.validDocument().copy(schemaVersion = 99)
+            val invalidDoc = LocalBackupValidatorTest.validDocument().copy(schemaVersion = 1)
 
             val outcome = harness.coordinator.confirmRestore(invalidDoc)
 
             assertTrue(outcome is RestoreOutcome.InvalidBackup)
             assertEquals(0, harness.store.replaceCalls)
-            assertEquals(ReviewSettings("keep-std", "keep-deep"), harness.modelRepo.getSettings())
-            assertEquals(
-                ReminderSettings(enabled = true, hour = 8, minute = 0),
-                harness.reminderRepo.getReminderSettings(),
-            )
+            assertEquals(initialQuizSettings, harness.quizSettingsRepo.getQuizSettings())
+            assertEquals(initialReminder, harness.reminderRepo.getReminderSettings())
             assertTrue(harness.scheduler.scheduledNext.isEmpty())
             assertEquals(0, harness.scheduler.cancelCount)
         }
@@ -137,10 +150,12 @@ class LocalBackupCoordinatorTest {
     @Test
     fun confirmRestoreLogsDegradedAndPreservesSettingsOnStoreFailure() =
         runTest {
+            val initialQuizSettings = QuizSettings(TargetBand.BAND_6_5, "keep-gen", "keep-eval")
+            val initialReminder = ReminderSettings(enabled = true, hour = 8, minute = 0)
             val harness =
                 Harness(
-                    modelSettings = ReviewSettings("keep-std", "keep-deep"),
-                    reminderSettings = ReminderSettings(enabled = true, hour = 8, minute = 0),
+                    quizSettings = initialQuizSettings,
+                    reminderSettings = initialReminder,
                     throwOnReplace = IllegalStateException("disk full"),
                 )
             val doc = LocalBackupValidatorTest.validDocument()
@@ -148,63 +163,38 @@ class LocalBackupCoordinatorTest {
             val outcome = harness.coordinator.confirmRestore(doc)
 
             assertTrue(outcome is RestoreOutcome.Failure)
-            assertEquals(ReviewSettings("keep-std", "keep-deep"), harness.modelRepo.getSettings())
-            assertEquals(
-                ReminderSettings(enabled = true, hour = 8, minute = 0),
-                harness.reminderRepo.getReminderSettings(),
-            )
+            assertEquals(initialQuizSettings, harness.quizSettingsRepo.getQuizSettings())
+            assertEquals(initialReminder, harness.reminderRepo.getReminderSettings())
             assertTrue(harness.degradedLogs.any { it.contains("status=\"DEGRADED\"") })
-            assertFalse(harness.degradedLogs.any { it.contains("walked by the river") })
+            assertFalse(harness.degradedLogs.any { it.contains("urban life") })
         }
 
     @Test
-    fun exportPlainTextDiaryFormatsEntriesAndReviewsChronologically() =
+    fun confirmRestoreLogsDegradedWhenQuizSettingsSaveFailsAfterDbReplace() =
         runTest {
-            val entry =
-                DiaryEntry(
-                    id = 1L,
-                    body = "A peaceful morning walk.",
-                    wordCount = 4,
-                    reviewStatus = ReviewStatus.REVIEWED,
-                    pendingReviewDepth = null,
-                    createdAt = fixedClock.millis(),
-                    updatedAt = fixedClock.millis(),
+            val harness =
+                Harness(
+                    quizSettings = QuizSettings(TargetBand.BAND_6_5, "keep-gen", "keep-eval"),
+                    reminderSettings = ReminderSettings(enabled = false, hour = 9, minute = 0),
                 )
-            val review =
-                Review(
-                    id = 10L,
-                    entryId = 1L,
-                    reviewedTextSnapshot = entry.body,
-                    depth = ReviewDepth.STANDARD,
-                    modelId = "gemini-3.5-flash-lite",
-                    grammarBand = 7.0,
-                    lexicalBand = 7.5,
-                    corrections = emptyList(),
-                    vocabularyUpgrades = emptyList(),
-                    naturalRewrite = "Rewrite",
-                    dailyFocus = "Focus",
-                    createdAt = fixedClock.millis() + 1_000L,
-                )
-            val harness = Harness(entries = listOf(entry), reviews = listOf(review))
+            harness.quizSettingsRepo.saveFailure = IllegalStateException("AIzaSySecretQuizPrefs")
 
-            val output = harness.coordinator.exportPlainTextDiary()
+            val outcome = harness.coordinator.confirmRestore(LocalBackupValidatorTest.validDocument())
 
-            assertTrue(output.contains("DailyDraft Diary Export"))
-            assertTrue(output.contains("A peaceful morning walk."))
-            assertTrue(output.contains("Grammar Band: 7.0 | Lexical Band: 7.5"))
+            assertTrue(outcome is RestoreOutcome.Failure)
+            assertEquals(1, harness.store.replaceCalls)
+            assertTrue(harness.degradedLogs.any { it.contains("status=\"DEGRADED\"") })
+            assertFalse(harness.degradedLogs.any { it.contains("AIzaSySecretQuizPrefs") })
         }
 
     private inner class Harness(
-        initialSnapshot: BackupDatabaseSnapshot =
-            BackupDatabaseSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
-        modelSettings: ReviewSettings = ReviewSettings(),
+        initialSnapshot: BackupDatabaseSnapshot = BackupDatabaseSnapshot(emptyList()),
+        quizSettings: QuizSettings = QuizSettings(),
         reminderSettings: ReminderSettings = ReminderSettings(),
         throwOnReplace: Throwable? = null,
-        entries: List<DiaryEntry> = emptyList(),
-        reviews: List<Review> = emptyList(),
     ) {
-        val store = FakeStore(initialSnapshot, throwOnReplace, entries, reviews)
-        val modelRepo = FakeModelSettingsRepo(modelSettings)
+        val store = FakeStore(initialSnapshot, throwOnReplace)
+        val quizSettingsRepo = FakeQuizSettingsRepo(quizSettings)
         val reminderRepo = FakeReminderSettingsRepo(reminderSettings)
         val scheduler = RecordingScheduler()
         val degradedLogs = mutableListOf<String>()
@@ -212,7 +202,7 @@ class LocalBackupCoordinatorTest {
         val coordinator =
             LocalBackupCoordinator(
                 localBackupStore = store,
-                modelSettingsRepository = modelRepo,
+                quizSettingsRepository = quizSettingsRepo,
                 reminderSettingsRepository = reminderRepo,
                 dailyReminderScheduler = scheduler,
                 degradedEventLogger = DegradedEventLogger { _, msg -> degradedLogs.add(msg) },
@@ -224,8 +214,6 @@ class LocalBackupCoordinatorTest {
     private class FakeStore(
         private var snapshot: BackupDatabaseSnapshot,
         private val throwOnReplace: Throwable?,
-        private val entries: List<DiaryEntry>,
-        private val reviews: List<Review>,
     ) : LocalBackupStore {
         var replaceCalls = 0
 
@@ -234,41 +222,23 @@ class LocalBackupCoordinatorTest {
         override suspend fun replaceAll(document: LocalBackupDocument) {
             replaceCalls++
             throwOnReplace?.let { throw it }
-            snapshot =
-                BackupDatabaseSnapshot(
-                    document.diaryEntries,
-                    document.reviews,
-                    document.vocabularyItems,
-                    document.vocabularyUsages,
-                    document.weeklyDigests,
-                )
+            snapshot = BackupDatabaseSnapshot(document.dailyQuizzes)
         }
-
-        override suspend fun readEntriesAndReviews(): Pair<List<DiaryEntry>, List<Review>> = entries to reviews
     }
 
-    private class FakeModelSettingsRepo(
-        initial: ReviewSettings,
-    ) : ModelSettingsRepository {
+    private class FakeQuizSettingsRepo(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
         private val flow = MutableStateFlow(initial)
+        var saveFailure: Throwable? = null
 
-        override fun observeSettings(): Flow<ReviewSettings> = flow
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
 
-        override fun getSettings(): ReviewSettings = flow.value
+        override fun getQuizSettings(): QuizSettings = flow.value
 
-        override fun saveSettings(
-            standardModelId: String,
-            deeperModelId: String,
-        ): Result<ReviewSettings> {
-            val updated = ReviewSettings(standardModelId, deeperModelId)
-            flow.value = updated
-            return Result.success(updated)
-        }
-
-        override fun resetToDefaults(): ReviewSettings {
-            val defaults = ReviewSettings()
-            flow.value = defaults
-            return defaults
+        override fun saveQuizSettings(settings: QuizSettings) {
+            saveFailure?.let { throw it }
+            flow.value = settings
         }
     }
 

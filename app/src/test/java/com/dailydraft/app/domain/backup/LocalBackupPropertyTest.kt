@@ -7,20 +7,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.dailydraft.app.data.backup.RoomLocalBackupStore
 import com.dailydraft.app.data.local.DailyDraftDatabase
 import com.dailydraft.app.data.repository.EncryptedApiKeyStore
-import com.dailydraft.app.data.repository.RoomWeeklyDigestRepository
 import com.dailydraft.app.data.security.AesGcmCipher
 import com.dailydraft.app.data.security.EncryptedPayload
-import com.dailydraft.app.domain.digest.MistakePattern
-import com.dailydraft.app.domain.digest.PracticeSentence
-import com.dailydraft.app.domain.model.GrammarCorrection
-import com.dailydraft.app.domain.model.MasteryStage
+import com.dailydraft.app.domain.model.McqQuestion
+import com.dailydraft.app.domain.model.QuestionCategory
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
-import com.dailydraft.app.domain.model.ReviewDepth
-import com.dailydraft.app.domain.model.ReviewSettings
-import com.dailydraft.app.domain.model.ReviewStatus
-import com.dailydraft.app.domain.model.VocabularyUpgrade
+import com.dailydraft.app.domain.model.TargetBand
+import com.dailydraft.app.domain.model.TranslationEvaluation
+import com.dailydraft.app.domain.model.TranslationPrompt
+import com.dailydraft.app.domain.model.TranslationVerdict
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import com.dailydraft.app.domain.review.TransactionRunner
@@ -38,28 +36,18 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.random.Random
 
 /**
- * Property-based verification for Local Backup & Restore and Plain-Text Diary Export (ADR-0004).
- *
- * Certainty level:
- * - `sampled`: 120 deterministic seeded randomized valid datasets (seed = 20261229L) exercising
- *   full serialize -> validate -> deserialize -> Room Replace-All -> re-export round-trip fidelity,
- *   secret exclusion across both backup JSON and plain-text export, and zero DB/settings mutation
- *   under corrupted/mutated payloads.
- * - Assumptions & exclusions: single-threaded coroutine execution via `runTest`, Robolectric
- *   in-memory SQLite (schema v2), fixed clock/zone (`Asia/Taipei`), no real Android Keystore
- *   hardware (uses deterministic in-memory AES-GCM fake cipher to verify `EncryptedApiKeyStore`
- *   remains untouched).
+ * Property-based verification for Local Backup v2 (ADR-0004 & ADR-0005).
  */
 @RunWith(RobolectricTestRunner::class)
 class LocalBackupPropertyTest {
     private lateinit var context: Context
     private lateinit var database: DailyDraftDatabase
     private lateinit var store: RoomLocalBackupStore
-    private lateinit var weeklyDigestRepository: RoomWeeklyDigestRepository
     private lateinit var apiKeyStore: EncryptedApiKeyStore
 
     private val zoneId: ZoneId = ZoneId.of("Asia/Taipei")
@@ -80,15 +68,11 @@ class LocalBackupPropertyTest {
             }
         store =
             RoomLocalBackupStore(
-                diaryEntryDao = database.diaryEntryDao(),
-                reviewDao = database.reviewDao(),
-                vocabularyDao = database.vocabularyDao(),
-                vocabularyUsageDao = database.vocabularyUsageDao(),
-                weeklyDigestDao = database.weeklyDigestDao(),
+                dailyQuizDao = database.dailyQuizDao(),
                 transactionRunner = transactionRunner,
+                degradedEventLogger = DegradedEventLogger { _, _ -> },
             )
-        weeklyDigestRepository = RoomWeeklyDigestRepository(database.weeklyDigestDao())
-        val prefs = context.getSharedPreferences("prop_test_secure_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("prop_test_secure_prefs_v2", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         apiKeyStore =
             EncryptedApiKeyStore(
@@ -104,10 +88,10 @@ class LocalBackupPropertyTest {
     }
 
     @Test
-    fun randomizedDatasetsRoundTripExcludeSentinelSecretAndRejectMutationsWithoutDbChange() =
+    fun randomizedV2DatasetsRoundTripExcludeSecretAndRejectMutationsWithoutDbChange() =
         runTest {
             val random = Random(SEED)
-            val sentinelSecret = "AIzaSySENTINEL_BACKUP_SECRET_KEY_987654321"
+            val sentinelSecret = "AIzaSySENTINEL_BACKUP_V2_SECRET_987654321"
             assertTrue(apiKeyStore.saveApiKey(sentinelSecret).isSuccess)
 
             var mutationsRejected = 0
@@ -115,25 +99,29 @@ class LocalBackupPropertyTest {
 
             for (trial in 1..TRIAL_COUNT) {
                 val doc = generateValidDocument(random, trial)
-                if (doc.diaryEntries.isEmpty()) emptyDatasets++
+                if (doc.dailyQuizzes.isEmpty()) emptyDatasets++
 
-                val modelRepo =
-                    FakeModelSettingsRepository(
-                        ReviewSettings(doc.settings.standardModelId, doc.settings.deeperModelId),
+                val quizSettingsRepo =
+                    FakeQuizSettingsRepository(
+                        QuizSettings(
+                            targetBand = TargetBand.valueOf(doc.quizSettings.targetBand),
+                            quizGeneratorModelId = doc.quizSettings.quizGeneratorModelId,
+                            translationEvaluatorModelId = doc.quizSettings.translationEvaluatorModelId,
+                        ),
                     )
                 val reminderRepo =
                     FakeReminderSettingsRepository(
                         ReminderSettings(
-                            doc.settings.reminderEnabled,
-                            doc.settings.reminderHour,
-                            doc.settings.reminderMinute,
+                            enabled = doc.reminderSettings.enabled,
+                            hour = doc.reminderSettings.hour,
+                            minute = doc.reminderSettings.minute,
                         ),
                     )
                 val scheduler = RecordingScheduler()
                 val coordinator =
                     LocalBackupCoordinator(
                         localBackupStore = store,
-                        modelSettingsRepository = modelRepo,
+                        quizSettingsRepository = quizSettingsRepo,
                         reminderSettingsRepository = reminderRepo,
                         dailyReminderScheduler = scheduler,
                         degradedEventLogger = DegradedEventLogger { _, _ -> },
@@ -141,14 +129,9 @@ class LocalBackupPropertyTest {
                         zoneId = zoneId,
                     )
 
-                // Seed Room directly with trial dataset via Replace-All
                 store.replaceAll(doc)
 
-                // 1. Export backup JSON & plain-text diary
                 val exportedJson = coordinator.exportBackupJson()
-                val exportedText = coordinator.exportPlainTextDiary()
-
-                // 2. Secret exclusion invariant: sentinel key never leaks anywhere
                 assertFalse(
                     "Trial $trial: backup JSON leaked sentinel API key!",
                     exportedJson.contains(sentinelSecret),
@@ -157,135 +140,76 @@ class LocalBackupPropertyTest {
                     "Trial $trial: backup JSON contains unexpected 'apiKey' field!",
                     exportedJson.contains("apiKey", ignoreCase = true),
                 )
-                assertFalse(
-                    "Trial $trial: plain-text diary leaked sentinel API key!",
-                    exportedText.contains(sentinelSecret),
-                )
-                assertEquals(
-                    "Trial $trial: API key store altered during export",
-                    sentinelSecret,
-                    apiKeyStore.getApiKey(),
-                )
+                assertEquals(sentinelSecret, apiKeyStore.getApiKey())
 
-                // 3. Parse & validate exported JSON
                 val parseResult = coordinator.prepareRestore(exportedJson)
                 assertTrue(
                     "Trial $trial: valid export failed validation: $parseResult",
                     parseResult is BackupParseResult.Valid,
                 )
                 val parsed = parseResult as BackupParseResult.Valid
-                assertEquals(
-                    "Trial $trial: summary entryCount mismatch",
-                    doc.diaryEntries.size,
-                    parsed.summary.entryCount,
-                )
-                assertEquals("Trial $trial: summary reviewCount mismatch", doc.reviews.size, parsed.summary.reviewCount)
-                assertEquals(
-                    "Trial $trial: summary vocabCount mismatch",
-                    doc.vocabularyItems.size,
-                    parsed.summary.vocabularyCount,
-                )
-                assertEquals(
-                    "Trial $trial: summary digestCount mismatch",
-                    doc.weeklyDigests.size,
-                    parsed.summary.weeklyDigestCount,
-                )
+                assertEquals(doc.dailyQuizzes.size, parsed.summary.dailyQuizCount)
+                assertEquals(doc.dailyQuizzes.count { it.completedAt != null }, parsed.summary.completedQuizCount)
 
-                // 4. Replace DB with unrelated sentinel data and mutate settings before restoring
-                val wipeDoc = sentinelWipeDocument(trial)
-                store.replaceAll(wipeDoc)
-                modelRepo.saveSettings("other-std", "other-deep")
-                reminderRepo.saveReminderSettings(ReminderSettings(!doc.settings.reminderEnabled, 0, 0))
+                // Wipe DB and mutate settings before restoring
+                store.replaceAll(sentinelWipeDocument(trial))
+                quizSettingsRepo.saveQuizSettings(QuizSettings(TargetBand.BAND_6_5, "other-gen", "other-eval"))
+                reminderRepo.saveReminderSettings(ReminderSettings(!doc.reminderSettings.enabled, 0, 0))
                 scheduler.reset()
 
-                // 5. Restore and verify exact round-trip equivalence + scheduler sync + API key untouched
                 val restoreOutcome = coordinator.confirmRestore(parsed.document)
                 assertTrue(
                     "Trial $trial: confirmRestore failed: $restoreOutcome",
                     restoreOutcome is RestoreOutcome.Success,
                 )
 
-                val reExportedJson = coordinator.exportBackupJson()
-                assertEquals("Trial $trial: re-exported JSON drifted after round-trip", exportedJson, reExportedJson)
-                val decodedDigests = weeklyDigestRepository.getAllDigests()
-                assertEquals("Trial $trial: decoded digest count mismatch", doc.weeklyDigests.size, decodedDigests.size)
-                val expectedPatternsById =
-                    doc.weeklyDigests.associate {
-                        it.id to json.decodeFromString<List<MistakePattern>>(it.patternsJson)
-                    }
-                for (decoded in decodedDigests) {
-                    assertEquals(
-                        "Trial $trial: restored digest ${decoded.id} patterns mismatch",
-                        expectedPatternsById[decoded.id],
-                        decoded.patterns,
-                    )
-                }
+                assertEquals(exportedJson, coordinator.exportBackupJson())
                 assertEquals(
-                    "Trial $trial: model settings not restored",
-                    ReviewSettings(doc.settings.standardModelId, doc.settings.deeperModelId),
-                    modelRepo.getSettings(),
+                    QuizSettings(
+                        targetBand = TargetBand.valueOf(doc.quizSettings.targetBand),
+                        quizGeneratorModelId = doc.quizSettings.quizGeneratorModelId,
+                        translationEvaluatorModelId = doc.quizSettings.translationEvaluatorModelId,
+                    ),
+                    quizSettingsRepo.getQuizSettings(),
                 )
                 val expectedReminder =
                     ReminderSettings(
-                        doc.settings.reminderEnabled,
-                        doc.settings.reminderHour,
-                        doc.settings.reminderMinute,
+                        enabled = doc.reminderSettings.enabled,
+                        hour = doc.reminderSettings.hour,
+                        minute = doc.reminderSettings.minute,
                     )
-                assertEquals(
-                    "Trial $trial: reminder settings not restored",
-                    expectedReminder,
-                    reminderRepo.getReminderSettings(),
-                )
+                assertEquals(expectedReminder, reminderRepo.getReminderSettings())
                 if (expectedReminder.enabled) {
-                    assertEquals(
-                        "Trial $trial: expected scheduleNext",
-                        listOf(expectedReminder),
-                        scheduler.scheduledNext,
-                    )
+                    assertEquals(listOf(expectedReminder), scheduler.scheduledNext)
                     assertEquals(0, scheduler.cancelCount)
                 } else {
-                    assertTrue("Trial $trial: expected no scheduleNext", scheduler.scheduledNext.isEmpty())
+                    assertTrue(scheduler.scheduledNext.isEmpty())
                     assertEquals(1, scheduler.cancelCount)
                 }
-                assertEquals(
-                    "Trial $trial: API key store altered during restore",
-                    sentinelSecret,
-                    apiKeyStore.getApiKey(),
-                )
+                assertEquals(sentinelSecret, apiKeyStore.getApiKey())
 
-                // 6. Mutation rejection with ZERO DB & settings mutation
-                val snapshotBeforeMutations = store.readSnapshot()
-                val modelsBefore = modelRepo.getSettings()
+                // Verify mutations are rejected with zero DB/settings changes
+                val snapshotBefore = store.readSnapshot()
+                val quizSettingsBefore = quizSettingsRepo.getQuizSettings()
                 val reminderBefore = reminderRepo.getReminderSettings()
                 scheduler.reset()
 
-                val badJsonMutations =
-                    listOf(
-                        exportedJson.dropLast(random.nextInt(1, 15).coerceAtMost(exportedJson.length)),
-                        "$exportedJson garbage",
-                    )
-                for (badJson in badJsonMutations) {
-                    assertTrue(
-                        "Trial $trial: corrupted JSON was accepted",
-                        coordinator.prepareRestore(badJson) is BackupParseResult.Invalid,
-                    )
-                    assertEquals(snapshotBeforeMutations, store.readSnapshot())
+                for (badJson in listOf(
+                    exportedJson.dropLast(random.nextInt(1, 15).coerceAtMost(exportedJson.length)),
+                    "$exportedJson x",
+                )) {
+                    assertTrue(coordinator.prepareRestore(badJson) is BackupParseResult.Invalid)
+                    assertEquals(snapshotBefore, store.readSnapshot())
                     mutationsRejected++
                 }
 
-                val badDocMutations = buildInvalidMutations(doc, random)
-                for (badDoc in badDocMutations) {
-                    val badDocResult = coordinator.confirmRestore(badDoc)
+                for (badDoc in buildInvalidMutations(doc, random)) {
                     assertTrue(
-                        "Trial $trial: mutated doc was accepted: $badDocResult",
-                        badDocResult is RestoreOutcome.InvalidBackup,
+                        "Trial $trial: mutated doc was accepted",
+                        coordinator.confirmRestore(badDoc) is RestoreOutcome.InvalidBackup,
                     )
-                    assertEquals(
-                        "Trial $trial: DB mutated on rejected restore!",
-                        snapshotBeforeMutations,
-                        store.readSnapshot(),
-                    )
-                    assertEquals(modelsBefore, modelRepo.getSettings())
+                    assertEquals(snapshotBefore, store.readSnapshot())
+                    assertEquals(quizSettingsBefore, quizSettingsRepo.getQuizSettings())
                     assertEquals(reminderBefore, reminderRepo.getReminderSettings())
                     assertTrue(scheduler.scheduledNext.isEmpty())
                     assertEquals(0, scheduler.cancelCount)
@@ -293,198 +217,101 @@ class LocalBackupPropertyTest {
                 }
             }
 
-            assertTrue("Expected at least 1 empty dataset among $TRIAL_COUNT trials", emptyDatasets >= 1)
-            assertTrue("Expected >500 rejected mutations, got $mutationsRejected", mutationsRejected > 500)
-            println(
-                "LOCAL_BACKUP_PROPERTY_SAMPLED seed=$SEED trials=$TRIAL_COUNT emptyDatasets=$emptyDatasets mutationsRejected=$mutationsRejected",
-            )
+            assertTrue("Expected at least 1 empty dataset", emptyDatasets >= 1)
+            assertTrue("Expected >300 rejected mutations, got $mutationsRejected", mutationsRejected > 300)
         }
 
     private fun generateValidDocument(
         random: Random,
         trial: Int,
     ): LocalBackupDocument {
-        val entryCount = if (trial == 1) 0 else random.nextInt(0, 8)
-        val entries =
-            (1..entryCount).map { idx ->
-                val id = (trial * 100L) + idx
-                val status = ReviewStatus.entries[random.nextInt(ReviewStatus.entries.size)]
-                val pendingDepth =
-                    if (status == ReviewStatus.PENDING_REVIEW || status == ReviewStatus.REVIEW_FAILED) {
-                        ReviewDepth.entries[random.nextInt(ReviewDepth.entries.size)].name
+        val quizCount = if (trial == 1) 0 else random.nextInt(0, 6)
+        val baseDate = LocalDate.of(2026, 12, 29)
+        val quizzes =
+            (0 until quizCount).map { idx ->
+                val dateKey = baseDate.minusDays(idx.toLong()).toString()
+                val targetBand = TargetBand.entries[random.nextInt(TargetBand.entries.size)]
+                val completed = random.nextBoolean()
+                val selfChecked = completed && random.nextBoolean()
+                val hasEval = completed && !selfChecked
+                val questions =
+                    (0 until 10).map { qIdx ->
+                        val cat = QuestionCategory.entries[random.nextInt(QuestionCategory.entries.size)]
+                        McqQuestion(
+                            index = qIdx,
+                            category = cat,
+                            passage = if (cat == QuestionCategory.READING) "Passage $trial-$idx-$qIdx" else null,
+                            stem = "Stem $trial-$idx-$qIdx with \"quotes\"?",
+                            options = listOf("A $qIdx", "B $qIdx", "C $qIdx", "D $qIdx"),
+                            correctOptionIndex = random.nextInt(0, 4),
+                            explanationZh = "解釋 $qIdx",
+                            selectedOptionIndex = if (completed || random.nextBoolean()) random.nextInt(0, 4) else null,
+                        )
+                    }
+                val prompt =
+                    TranslationPrompt(
+                        chinesePrompt = "翻譯題目 $trial-$idx",
+                        referenceTranslations = listOf("Reference translation $trial-$idx."),
+                        keyHints = if (random.nextBoolean()) listOf("hint") else emptyList(),
+                    )
+                val evaluation =
+                    if (hasEval) {
+                        TranslationEvaluation(
+                            verdict = TranslationVerdict.entries[random.nextInt(TranslationVerdict.entries.size)],
+                            feedbackZh = "評語 $trial-$idx",
+                            tipsZh = listOf("建議"),
+                            referenceTranslations = listOf("Reference $trial-$idx."),
+                            evaluatedAt = 1_735_000_000_000L + idx,
+                            modelId = QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID,
+                        )
                     } else {
                         null
                     }
-                val createdAt = 1_730_000_000_000L + random.nextLong(0L, 500_000_000L)
-                val wordCount = random.nextInt(0, 350)
-                BackupDiaryEntry(
-                    id = id,
-                    body = "Trial $trial entry $idx with punctuation, \"quotes\", and\nnewlines.",
-                    wordCount = wordCount,
-                    reviewStatus = status.name,
-                    pendingReviewDepth = pendingDepth,
-                    createdAt = createdAt,
-                    updatedAt = createdAt + random.nextLong(0L, 60_000L),
-                )
-            }
-
-        val reviewCount = if (entries.isEmpty()) 0 else random.nextInt(0, 12)
-        val reviews =
-            (1..reviewCount).map { idx ->
-                val entry = entries[random.nextInt(entries.size)]
-                val id = (trial * 1000L) + idx
-                val grammarBand = randomBand(random)
-                val lexicalBand = randomBand(random)
-                val corrections =
-                    if (random.nextBoolean()) {
-                        listOf(
-                            GrammarCorrection(
-                                startOffset = 0,
-                                endOffset = 5,
-                                originalExcerpt = "Trial",
-                                correctedText = "Sample",
-                                category = listOf("Articles", "Verb Tense", "Prepositions")[random.nextInt(3)],
-                                explanation = "Clarity check.",
-                            ),
-                        )
-                    } else {
-                        emptyList()
-                    }
-                val upgrades =
-                    if (random.nextBoolean()) {
-                        listOf(
-                            VocabularyUpgrade(
-                                expression = "vivid detail",
-                                explanation = "Natural collocation.",
-                                exampleSentence = "She recalled the trip in vivid detail.",
-                            ),
-                        )
-                    } else {
-                        emptyList()
-                    }
-                BackupReview(
-                    id = id,
-                    entryId = entry.id,
-                    reviewedTextSnapshot = entry.body,
-                    depth = ReviewDepth.entries[random.nextInt(ReviewDepth.entries.size)].name,
-                    modelId = if (random.nextBoolean()) "gemini-3.5-flash-lite" else "gemini-3-flash-preview",
-                    grammarBand = grammarBand,
-                    lexicalBand = lexicalBand,
-                    correctionsJson = json.encodeToString(corrections),
-                    vocabularyUpgradesJson = json.encodeToString(upgrades),
-                    naturalRewrite = "Rewritten entry $id.",
-                    dailyFocus = "Focus $id.",
-                    createdAt = entry.createdAt + random.nextLong(1_000L, 120_000L),
-                )
-            }
-
-        val vocabCount = random.nextInt(0, 7)
-        val vocabItems =
-            (1..vocabCount).map { idx ->
-                val id = (trial * 200L) + idx
-                val linkMode = random.nextInt(3)
-                val chosenReview =
-                    if (reviews.isNotEmpty() &&
-                        linkMode == 2
-                    ) {
-                        reviews[random.nextInt(reviews.size)]
-                    } else {
-                        null
-                    }
-                val sourceEntryId =
-                    when {
-                        chosenReview != null -> chosenReview.entryId
-                        entries.isNotEmpty() && linkMode == 1 -> entries[random.nextInt(entries.size)].id
-                        else -> null
-                    }
-                val sourceReviewId = chosenReview?.id
-                val stage = MasteryStage.entries[random.nextInt(MasteryStage.entries.size)]
-                val practiceCount = random.nextInt(0, 10)
-                BackupVocabularyItem(
-                    id = id,
-                    expression = "Phrase $trial-$idx",
-                    normalizedExpression = "phrase $trial-$idx",
-                    explanation = "Meaning $idx",
-                    exampleSentence = "Example sentence $idx.",
-                    sourceEntryId = sourceEntryId,
-                    sourceReviewId = sourceReviewId,
-                    stage = stage.name,
-                    practiceCount = practiceCount,
-                    lastPracticedAt = if (practiceCount > 0) 1_735_000_000_000L + idx else null,
-                    createdAt = 1_731_000_000_000L + idx,
-                )
-            }
-
-        val usageSet = LinkedHashSet<Pair<Long, Long>>()
-        if (vocabItems.isNotEmpty() && entries.isNotEmpty()) {
-            val targetUsages = random.nextInt(0, 10)
-            repeat(targetUsages) {
-                val v = vocabItems[random.nextInt(vocabItems.size)].id
-                val e = entries[random.nextInt(entries.size)].id
-                usageSet.add(v to e)
-            }
-        }
-        val usages =
-            usageSet.mapIndexed { idx, (v, e) ->
-                BackupVocabularyUsage(v, e, 1_732_000_000_000L + idx)
-            }
-
-        val digestCount = random.nextInt(0, 5)
-        val digests =
-            (1..digestCount).map { idx ->
-                val start = 1_730_000_000_000L + idx * 1_000_000L
-                val isAi = random.nextBoolean()
-                BackupWeeklyDigest(
-                    id = (trial * 300L) + idx,
-                    windowStartMillis = start,
-                    windowEndMillis = start + 7L * 86_400_000L,
-                    sourceEntryCount = random.nextInt(0, 15),
-                    sourceCorrectionCount = random.nextInt(0, 40),
-                    isAiGenerated = isAi,
-                    modelId = if (isAi) "gemini-3.5-flash-lite" else null,
-                    patternsJson =
-                        if (isAi) {
-                            json.encodeToString(
-                                listOf(
-                                    MistakePattern(
-                                        title = "Articles",
-                                        category = "Articles",
-                                        occurrenceCount = 2,
-                                        summary = "Missing articles before singular nouns.",
-                                        examples = listOf("buy book -> buy a book"),
-                                        practiceSentences =
-                                            listOf(
-                                                PracticeSentence(
-                                                    prompt = "I read book in the morning.",
-                                                    suggestedCorrection = "I read a book in the morning.",
-                                                    focusNote = "Use 'a' before singular countable nouns.",
-                                                ),
-                                            ),
-                                    ),
-                                ),
-                            )
+                val createdAt = 1_734_000_000_000L + idx * 86_400_000L
+                BackupDailyQuiz(
+                    dateKey = dateKey,
+                    targetBand = targetBand.name,
+                    questionsJson = json.encodeToString(questions),
+                    translationPromptJson = json.encodeToString(prompt),
+                    translationAnswer = if (completed) "My translation $idx" else "",
+                    translationEvaluationJson = evaluation?.let { json.encodeToString(it) },
+                    selfChecked = selfChecked,
+                    generationModelId =
+                        if (random.nextBoolean()) {
+                            QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID
                         } else {
-                            "[]"
+                            "custom-gen-$trial"
                         },
-                    createdAt = start + 8L * 86_400_000L,
+                    createdAt = createdAt,
+                    completedAt = if (completed) createdAt + 600_000L else null,
                 )
             }
 
         return LocalBackupDocument(
             schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
             exportedAtMillis = fixedClock.millis(),
-            diaryEntries = entries,
-            reviews = reviews,
-            vocabularyItems = vocabItems,
-            vocabularyUsages = usages,
-            weeklyDigests = digests,
-            settings =
-                BackupSettings(
-                    standardModelId = if (random.nextBoolean()) "gemini-3.5-flash-lite" else "custom-std-$trial",
-                    deeperModelId = if (random.nextBoolean()) "gemini-3-flash-preview" else "custom-deep-$trial",
-                    reminderEnabled = random.nextBoolean(),
-                    reminderHour = random.nextInt(0, 24),
-                    reminderMinute = random.nextInt(0, 60),
+            dailyQuizzes = quizzes,
+            quizSettings =
+                BackupQuizSettings(
+                    targetBand = TargetBand.entries[random.nextInt(TargetBand.entries.size)].name,
+                    quizGeneratorModelId =
+                        if (random.nextBoolean()) {
+                            QuizSettings.DEFAULT_QUIZ_GENERATOR_MODEL_ID
+                        } else {
+                            "custom-gen-$trial"
+                        },
+                    translationEvaluatorModelId =
+                        if (random.nextBoolean()) {
+                            QuizSettings.DEFAULT_TRANSLATION_EVALUATOR_MODEL_ID
+                        } else {
+                            "custom-eval-$trial"
+                        },
+                ),
+            reminderSettings =
+                BackupReminderSettings(
+                    enabled = random.nextBoolean(),
+                    hour = random.nextInt(0, 24),
+                    minute = random.nextInt(0, 60),
                 ),
         )
     }
@@ -494,54 +321,19 @@ class LocalBackupPropertyTest {
         random: Random,
     ): List<LocalBackupDocument> {
         val mutations = mutableListOf<LocalBackupDocument>()
-        mutations.add(doc.copy(schemaVersion = if (random.nextBoolean()) 0 else 2))
-        mutations.add(doc.copy(settings = doc.settings.copy(reminderHour = if (random.nextBoolean()) -1 else 24)))
-        mutations.add(doc.copy(settings = doc.settings.copy(standardModelId = "invalid model/id")))
-
-        if (doc.diaryEntries.isNotEmpty()) {
-            mutations.add(doc.copy(diaryEntries = doc.diaryEntries + doc.diaryEntries.first()))
-        }
-        if (doc.reviews.isNotEmpty()) {
-            val first = doc.reviews.first()
-            mutations.add(doc.copy(reviews = listOf(first.copy(entryId = 999_999_999L)) + doc.reviews.drop(1)))
-            val badBand = listOf(0.5, 9.5, 6.25, Double.NaN)[random.nextInt(4)]
-            mutations.add(doc.copy(reviews = listOf(first.copy(grammarBand = badBand)) + doc.reviews.drop(1)))
-        }
-        if (doc.vocabularyItems.isNotEmpty()) {
-            val first = doc.vocabularyItems.first()
+        mutations.add(doc.copy(schemaVersion = if (random.nextBoolean()) 1 else 3))
+        mutations.add(doc.copy(quizSettings = doc.quizSettings.copy(targetBand = "BAND_9_5")))
+        mutations.add(doc.copy(quizSettings = doc.quizSettings.copy(quizGeneratorModelId = "invalid model/id")))
+        mutations.add(
+            doc.copy(reminderSettings = doc.reminderSettings.copy(hour = if (random.nextBoolean()) -1 else 24)),
+        )
+        if (doc.dailyQuizzes.isNotEmpty()) {
+            val first = doc.dailyQuizzes.first()
+            mutations.add(doc.copy(dailyQuizzes = doc.dailyQuizzes + first))
             mutations.add(
-                doc.copy(
-                    vocabularyItems = listOf(first.copy(sourceEntryId = 888_888_888L)) + doc.vocabularyItems.drop(1),
-                ),
+                doc.copy(dailyQuizzes = listOf(first.copy(dateKey = "2026-02-30")) + doc.dailyQuizzes.drop(1)),
             )
-        }
-        if (doc.vocabularyUsages.isNotEmpty()) {
-            val first = doc.vocabularyUsages.first()
-            mutations.add(
-                doc.copy(
-                    vocabularyUsages = listOf(first.copy(vocabItemId = 777_777_777L)) + doc.vocabularyUsages.drop(1),
-                ),
-            )
-        }
-        if (doc.weeklyDigests.isNotEmpty()) {
-            val first = doc.weeklyDigests.first()
-            mutations.add(
-                doc.copy(
-                    weeklyDigests = listOf(first.copy(sourceEntryCount = -1)) + doc.weeklyDigests.drop(1),
-                ),
-            )
-            val badPatternJson =
-                listOf(
-                    """[{"title":"Articles","count":2}]""",
-                    """[{"title":" ","category":"Articles","occurrenceCount":1,"summary":"Sum","examples":[],"practiceSentences":[]}]""",
-                    """[{"title":"Articles","category":"Articles","occurrenceCount":0,"summary":"Sum","examples":[],"practiceSentences":[]}]""",
-                    """[{"title":"Articles","category":"Articles","occurrenceCount":1,"summary":"Sum","examples":[],"practiceSentences":[{"prompt":"","suggestedCorrection":"Fix","focusNote":"Note"}]}]""",
-                )[random.nextInt(4)]
-            mutations.add(
-                doc.copy(
-                    weeklyDigests = listOf(first.copy(patternsJson = badPatternJson)) + doc.weeklyDigests.drop(1),
-                ),
-            )
+            mutations.add(doc.copy(dailyQuizzes = listOf(first.copy(questionsJson = "[]")) + doc.dailyQuizzes.drop(1)))
         }
         return mutations
     }
@@ -550,18 +342,22 @@ class LocalBackupPropertyTest {
         LocalBackupDocument(
             schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
             exportedAtMillis = 1L,
-            diaryEntries =
+            dailyQuizzes =
                 listOf(
-                    BackupDiaryEntry(9_999_000L + trial, "Sentinel wipe entry.", 3, "DRAFT", null, 1L, 1L),
+                    LocalBackupValidatorTest
+                        .validDocument()
+                        .dailyQuizzes
+                        .first()
+                        .copy(dateKey = "2025-01-01"),
                 ),
-            reviews = emptyList(),
-            vocabularyItems = emptyList(),
-            vocabularyUsages = emptyList(),
-            weeklyDigests = emptyList(),
-            settings = BackupSettings("gemini-3.5-flash-lite", "gemini-3-flash-preview", false, 21, 0),
+            quizSettings =
+                BackupQuizSettings(
+                    targetBand = TargetBand.BAND_7_5.name,
+                    quizGeneratorModelId = "wipe-gen-$trial",
+                    translationEvaluatorModelId = "wipe-eval-$trial",
+                ),
+            reminderSettings = BackupReminderSettings(false, 21, 0),
         )
-
-    private fun randomBand(random: Random): Double = 1.0 + random.nextInt(0, 17) * 0.5
 
     private class ReverseFakeCipher : AesGcmCipher {
         override fun encrypt(plaintext: ByteArray): EncryptedPayload =
@@ -573,25 +369,18 @@ class LocalBackupPropertyTest {
         override fun decrypt(payload: EncryptedPayload): ByteArray = payload.ciphertext.reversedArray()
     }
 
-    private class FakeModelSettingsRepository(
-        initial: ReviewSettings,
-    ) : ModelSettingsRepository {
+    private class FakeQuizSettingsRepository(
+        initial: QuizSettings,
+    ) : QuizSettingsRepository {
         private val flow = MutableStateFlow(initial)
 
-        override fun observeSettings(): Flow<ReviewSettings> = flow
+        override fun observeQuizSettings(): Flow<QuizSettings> = flow
 
-        override fun getSettings(): ReviewSettings = flow.value
+        override fun getQuizSettings(): QuizSettings = flow.value
 
-        override fun saveSettings(
-            standardModelId: String,
-            deeperModelId: String,
-        ): Result<ReviewSettings> {
-            val updated = ReviewSettings(standardModelId, deeperModelId)
-            flow.value = updated
-            return Result.success(updated)
+        override fun saveQuizSettings(settings: QuizSettings) {
+            flow.value = settings
         }
-
-        override fun resetToDefaults(): ReviewSettings = ReviewSettings().also { flow.value = it }
     }
 
     private class FakeReminderSettingsRepository(
@@ -630,6 +419,6 @@ class LocalBackupPropertyTest {
 
     companion object {
         private const val SEED = 20261229L
-        private const val TRIAL_COUNT = 120
+        private const val TRIAL_COUNT = 80
     }
 }

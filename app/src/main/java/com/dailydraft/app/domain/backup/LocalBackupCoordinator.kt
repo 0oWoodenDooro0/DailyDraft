@@ -1,8 +1,10 @@
 package com.dailydraft.app.domain.backup
 
+import com.dailydraft.app.domain.model.QuizSettings
 import com.dailydraft.app.domain.model.ReminderSettings
+import com.dailydraft.app.domain.model.TargetBand
 import com.dailydraft.app.domain.reminder.DailyReminderScheduler
-import com.dailydraft.app.domain.repository.ModelSettingsRepository
+import com.dailydraft.app.domain.repository.QuizSettingsRepository
 import com.dailydraft.app.domain.repository.ReminderSettingsRepository
 import com.dailydraft.app.domain.review.DegradedEventLogger
 import kotlinx.coroutines.CancellationException
@@ -15,15 +17,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Coordinates local backup export, pre-restore validation, atomic Replace-All restore,
- * and plain-text diary export without ever accessing `ApiKeyStore` (ADR-0004).
+ * Coordinates Local Backup v2 export, pre-restore validation, atomic Replace-All restore,
+ * and reminder rescheduling without ever accessing `ApiKeyStore` (ADR-0004, ADR-0005).
  */
 @Singleton
 class LocalBackupCoordinator
     @Inject
     constructor(
         private val localBackupStore: LocalBackupStore,
-        private val modelSettingsRepository: ModelSettingsRepository,
+        private val quizSettingsRepository: QuizSettingsRepository,
         private val reminderSettingsRepository: ReminderSettingsRepository,
         private val dailyReminderScheduler: DailyReminderScheduler,
         private val degradedEventLogger: DegradedEventLogger,
@@ -32,28 +34,26 @@ class LocalBackupCoordinator
     ) {
         fun suggestedBackupFileName(): String = "dailydraft-backup-${todayDateString()}.json"
 
-        fun suggestedDiaryTextFileName(): String = "dailydraft-diary-${todayDateString()}.txt"
-
         suspend fun exportBackupJson(): String {
             val snapshot = localBackupStore.readSnapshot()
-            val modelSettings = modelSettingsRepository.getSettings()
+            val quizSettings = quizSettingsRepository.getQuizSettings()
             val reminderSettings = reminderSettingsRepository.getReminderSettings()
             val document =
                 LocalBackupDocument(
                     schemaVersion = LocalBackupDocument.CURRENT_SCHEMA_VERSION,
                     exportedAtMillis = clock.millis(),
-                    diaryEntries = snapshot.diaryEntries,
-                    reviews = snapshot.reviews,
-                    vocabularyItems = snapshot.vocabularyItems,
-                    vocabularyUsages = snapshot.vocabularyUsages,
-                    weeklyDigests = snapshot.weeklyDigests,
-                    settings =
-                        BackupSettings(
-                            standardModelId = modelSettings.standardModelId,
-                            deeperModelId = modelSettings.deeperModelId,
-                            reminderEnabled = reminderSettings.enabled,
-                            reminderHour = reminderSettings.hour,
-                            reminderMinute = reminderSettings.minute,
+                    dailyQuizzes = snapshot.dailyQuizzes,
+                    quizSettings =
+                        BackupQuizSettings(
+                            targetBand = quizSettings.targetBand.name,
+                            quizGeneratorModelId = quizSettings.quizGeneratorModelId,
+                            translationEvaluatorModelId = quizSettings.translationEvaluatorModelId,
+                        ),
+                    reminderSettings =
+                        BackupReminderSettings(
+                            enabled = reminderSettings.enabled,
+                            hour = reminderSettings.hour,
+                            minute = reminderSettings.minute,
                         ),
                 )
             return LocalBackupValidator.encode(document)
@@ -69,7 +69,7 @@ class LocalBackupCoordinator
                 }
 
             replaceLocalData(document)?.let { return it }
-            applyRestoredSettings(document.settings)?.let { return it }
+            applyRestoredSettings(document.quizSettings, document.reminderSettings)?.let { return it }
             return RestoreOutcome.Success(summary)
         }
 
@@ -85,7 +85,7 @@ class LocalBackupCoordinator
             } catch (e: Exception) {
                 degradedEventLogger.warn(
                     LOG_TAG,
-                    "status=\"DEGRADED\" event=\"backup_restore_db_failed\" cause=\"${e::class.simpleName}\"",
+                    "status=\"DEGRADED\" event=\"backup_restore_db_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
                 )
                 RestoreOutcome.Failure("Restore failed and existing local data was kept intact.")
             }
@@ -93,57 +93,43 @@ class LocalBackupCoordinator
         // Intentional settings/scheduler fault-isolation boundary: CancellationException is rethrown and
         // fatal Errors propagate, while post-DB settings failures log DEGRADED and return Failure.
         @Suppress("TooGenericExceptionCaught")
-        private fun applyRestoredSettings(restoredSettings: BackupSettings): RestoreOutcome.Failure? =
+        private fun applyRestoredSettings(
+            restoredQuizSettings: BackupQuizSettings,
+            restoredReminderSettings: BackupReminderSettings,
+        ): RestoreOutcome.Failure? =
             try {
-                val modelResult =
-                    modelSettingsRepository.saveSettings(
-                        standardModelId = restoredSettings.standardModelId,
-                        deeperModelId = restoredSettings.deeperModelId,
+                val targetBand = TargetBand.valueOf(restoredQuizSettings.targetBand)
+                quizSettingsRepository.saveQuizSettings(
+                    QuizSettings(
+                        targetBand = targetBand,
+                        quizGeneratorModelId = restoredQuizSettings.quizGeneratorModelId,
+                        translationEvaluatorModelId = restoredQuizSettings.translationEvaluatorModelId,
+                    ),
+                )
+                val reminderSettings =
+                    ReminderSettings(
+                        enabled = restoredReminderSettings.enabled,
+                        hour = restoredReminderSettings.hour,
+                        minute = restoredReminderSettings.minute,
                     )
-                if (modelResult.isFailure) {
-                    degradedEventLogger.warn(
-                        LOG_TAG,
-                        "status=\"DEGRADED\" event=\"backup_restore_model_settings_failed\"",
-                    )
-                    RestoreOutcome.Failure(
-                        "Local data was restored, but model settings could not be applied.",
-                    )
+                reminderSettingsRepository.saveReminderSettings(reminderSettings)
+                if (reminderSettings.enabled) {
+                    dailyReminderScheduler.scheduleNext(reminderSettings)
                 } else {
-                    val reminderSettings =
-                        ReminderSettings(
-                            enabled = restoredSettings.reminderEnabled,
-                            hour = restoredSettings.reminderHour,
-                            minute = restoredSettings.reminderMinute,
-                        )
-                    reminderSettingsRepository.saveReminderSettings(reminderSettings)
-                    if (reminderSettings.enabled) {
-                        dailyReminderScheduler.scheduleNext(reminderSettings)
-                    } else {
-                        dailyReminderScheduler.cancel()
-                    }
-                    null
+                    dailyReminderScheduler.cancel()
                 }
+                null
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 degradedEventLogger.warn(
                     LOG_TAG,
-                    "status=\"DEGRADED\" event=\"backup_restore_settings_failed\" cause=\"${e::class.simpleName}\"",
+                    "status=\"DEGRADED\" event=\"backup_restore_settings_failed\" cause=\"${e::class.simpleName ?: "UnknownException"}\"",
                 )
                 RestoreOutcome.Failure(
-                    "Local data was restored, but settings or reminder schedule could not be updated.",
+                    "Local quiz data was restored, but settings or reminder schedule could not be updated.",
                 )
             }
-
-        suspend fun exportPlainTextDiary(): String {
-            val (entries, reviews) = localBackupStore.readEntriesAndReviews()
-            return PlainTextDiaryExporter.format(
-                entries = entries,
-                reviews = reviews,
-                zoneId = zoneId,
-                exportedAtMillis = clock.millis(),
-            )
-        }
 
         private fun todayDateString(): String =
             Instant

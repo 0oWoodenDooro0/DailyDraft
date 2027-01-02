@@ -3,7 +3,7 @@ package com.dailydraft.app.domain.backup
 import kotlinx.serialization.Serializable
 
 /**
- * Versioned, secret-free JSON representation of DailyDraft's local learning data (ADR-0004).
+ * Versioned, secret-free JSON representation of DailyDraft's Daily IELTS Quiz data (ADR-0004, ADR-0005).
  *
  * The user's Gemini API key (`EncryptedApiKeyStore`) is strictly excluded from this model.
  */
@@ -11,94 +11,46 @@ import kotlinx.serialization.Serializable
 data class LocalBackupDocument(
     val schemaVersion: Int,
     val exportedAtMillis: Long,
-    val diaryEntries: List<BackupDiaryEntry>,
-    val reviews: List<BackupReview>,
-    val vocabularyItems: List<BackupVocabularyItem>,
-    val vocabularyUsages: List<BackupVocabularyUsage>,
-    val weeklyDigests: List<BackupWeeklyDigest>,
-    val settings: BackupSettings,
+    val dailyQuizzes: List<BackupDailyQuiz>,
+    val quizSettings: BackupQuizSettings,
+    val reminderSettings: BackupReminderSettings,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION: Int = 1
+        const val CURRENT_SCHEMA_VERSION: Int = 2
     }
 }
 
 @Serializable
-data class BackupDiaryEntry(
-    val id: Long,
-    val body: String,
-    val wordCount: Int,
-    val reviewStatus: String,
-    val pendingReviewDepth: String? = null,
+data class BackupDailyQuiz(
+    val dateKey: String,
+    val targetBand: String,
+    val questionsJson: String,
+    val translationPromptJson: String,
+    val translationAnswer: String = "",
+    val translationEvaluationJson: String? = null,
+    val selfChecked: Boolean = false,
+    val generationModelId: String,
     val createdAt: Long,
-    val updatedAt: Long,
+    val completedAt: Long? = null,
 )
 
 @Serializable
-data class BackupReview(
-    val id: Long,
-    val entryId: Long,
-    val reviewedTextSnapshot: String,
-    val depth: String,
-    val modelId: String,
-    val grammarBand: Double,
-    val lexicalBand: Double,
-    val correctionsJson: String,
-    val vocabularyUpgradesJson: String,
-    val naturalRewrite: String,
-    val dailyFocus: String,
-    val createdAt: Long,
+data class BackupQuizSettings(
+    val targetBand: String,
+    val quizGeneratorModelId: String,
+    val translationEvaluatorModelId: String,
 )
 
 @Serializable
-data class BackupVocabularyItem(
-    val id: Long,
-    val expression: String,
-    val normalizedExpression: String,
-    val explanation: String,
-    val exampleSentence: String,
-    val sourceEntryId: Long? = null,
-    val sourceReviewId: Long? = null,
-    val stage: String,
-    val practiceCount: Int,
-    val lastPracticedAt: Long? = null,
-    val createdAt: Long,
-)
-
-@Serializable
-data class BackupVocabularyUsage(
-    val vocabItemId: Long,
-    val entryId: Long,
-    val detectedAt: Long,
-)
-
-@Serializable
-data class BackupWeeklyDigest(
-    val id: Long,
-    val windowStartMillis: Long,
-    val windowEndMillis: Long,
-    val sourceEntryCount: Int,
-    val sourceCorrectionCount: Int,
-    val isAiGenerated: Boolean,
-    val modelId: String? = null,
-    val patternsJson: String,
-    val createdAt: Long,
-)
-
-@Serializable
-data class BackupSettings(
-    val standardModelId: String,
-    val deeperModelId: String,
-    val reminderEnabled: Boolean,
-    val reminderHour: Int,
-    val reminderMinute: Int,
+data class BackupReminderSettings(
+    val enabled: Boolean,
+    val hour: Int,
+    val minute: Int,
 )
 
 data class BackupSummary(
-    val entryCount: Int,
-    val reviewCount: Int,
-    val vocabularyCount: Int,
-    val weeklyDigestCount: Int,
+    val dailyQuizCount: Int,
+    val completedQuizCount: Int,
     val exportedAtMillis: Long,
 )
 

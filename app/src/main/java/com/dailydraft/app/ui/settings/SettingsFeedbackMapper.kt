@@ -1,11 +1,11 @@
 package com.dailydraft.app.ui.settings
 
 import com.dailydraft.app.domain.backup.RestoreOutcome
-import com.dailydraft.app.domain.model.ConnectionTestResult
-import com.dailydraft.app.domain.model.ReviewAiError
-import com.dailydraft.app.domain.model.ReviewSettings
+import com.dailydraft.app.domain.model.QuizAiError
+import com.dailydraft.app.domain.model.QuizSettings
+import com.dailydraft.app.domain.quiz.QuizAiClient
+import com.dailydraft.app.domain.quiz.QuizAiResult
 import com.dailydraft.app.domain.review.ApiKeyRedactor
-import com.dailydraft.app.domain.review.ReviewAiClient
 
 internal fun sanitizeSecret(
     message: String,
@@ -14,24 +14,24 @@ internal fun sanitizeSecret(
 
 internal fun validateConnectionInputs(
     candidateKey: String,
-    standardModel: String,
-    deeperModel: String,
+    generatorModel: String,
+    evaluatorModel: String,
 ): SettingsFeedback? {
     if (candidateKey.isEmpty()) {
         return SettingsFeedback(
-            message = ReviewAiError.MissingApiKey.userMessage,
+            message = QuizAiError.MissingApiKey.userMessage,
             tone = FeedbackTone.ERROR,
         )
     }
-    if (!ReviewSettings.isValidModelId(standardModel)) {
+    if (!QuizSettings.isValidModelId(generatorModel)) {
         return SettingsFeedback(
-            message = "Standard model: ${ReviewAiError.InvalidModel(standardModel).userMessage}",
+            message = "Generator model: ${QuizAiError.InvalidModel(generatorModel).userMessage}",
             tone = FeedbackTone.ERROR,
         )
     }
-    if (!ReviewSettings.isValidModelId(deeperModel)) {
+    if (!QuizSettings.isValidModelId(evaluatorModel)) {
         return SettingsFeedback(
-            message = "Deeper model: ${ReviewAiError.InvalidModel(deeperModel).userMessage}",
+            message = "Evaluator model: ${QuizAiError.InvalidModel(evaluatorModel).userMessage}",
             tone = FeedbackTone.ERROR,
         )
     }
@@ -39,50 +39,42 @@ internal fun validateConnectionInputs(
 }
 
 internal suspend fun probeConfiguredModels(
-    reviewAiClient: ReviewAiClient,
+    quizAiClient: QuizAiClient,
     apiKey: String,
-    standardModel: String,
-    deeperModel: String,
+    generatorModel: String,
+    evaluatorModel: String,
 ): SettingsFeedback {
-    val standardSuccess =
-        when (val standardResult = reviewAiClient.testConnection(apiKey, standardModel)) {
-            is ConnectionTestResult.Failure -> {
-                return connectionFailureFeedback(
-                    label = "Standard",
-                    modelId = standardModel,
-                    userMessage = standardResult.error.userMessage,
-                    apiKey = apiKey,
-                )
-            }
+    val generatorResult = quizAiClient.testConnection(modelId = generatorModel, apiKey = apiKey)
+    if (generatorResult is QuizAiResult.Failure) {
+        return connectionFailureFeedback(
+            label = "Generator",
+            modelId = generatorModel,
+            userMessage = generatorResult.error.userMessage,
+            apiKey = apiKey,
+        )
+    }
 
-            is ConnectionTestResult.Success -> {
-                standardResult
-            }
-        }
-
-    if (deeperModel == standardModel) {
+    if (evaluatorModel == generatorModel) {
         return SettingsFeedback(
-            message = "Connected to ${standardSuccess.modelId} (${standardSuccess.latencyMs} ms).",
+            message = "Connected to $generatorModel.",
             tone = FeedbackTone.SUCCESS,
         )
     }
 
-    return when (val deeperResult = reviewAiClient.testConnection(apiKey, deeperModel)) {
-        is ConnectionTestResult.Failure -> {
+    val evaluatorResult = quizAiClient.testConnection(modelId = evaluatorModel, apiKey = apiKey)
+    return when (evaluatorResult) {
+        is QuizAiResult.Failure -> {
             connectionFailureFeedback(
-                label = "Deeper",
-                modelId = deeperModel,
-                userMessage = deeperResult.error.userMessage,
+                label = "Evaluator",
+                modelId = evaluatorModel,
+                userMessage = evaluatorResult.error.userMessage,
                 apiKey = apiKey,
             )
         }
 
-        is ConnectionTestResult.Success -> {
+        is QuizAiResult.Success -> {
             SettingsFeedback(
-                message =
-                    "Connected: Standard ${standardSuccess.modelId} " +
-                        "(${standardSuccess.latencyMs} ms), " +
-                        "Deeper ${deeperResult.modelId} (${deeperResult.latencyMs} ms).",
+                message = "Connected: Generator $generatorModel, Evaluator $evaluatorModel.",
                 tone = FeedbackTone.SUCCESS,
             )
         }
@@ -92,12 +84,11 @@ internal suspend fun probeConfiguredModels(
 internal fun restoreOutcomeFeedback(outcome: RestoreOutcome): SettingsFeedback =
     when (outcome) {
         is RestoreOutcome.Success -> {
+            val count = outcome.summary.dailyQuizCount
+            val label = if (count == 1) "daily quiz" else "daily quizzes"
             SettingsFeedback(
                 message =
-                    "Restored ${outcome.summary.entryCount} entries, " +
-                        "${outcome.summary.reviewCount} reviews, " +
-                        "${outcome.summary.vocabularyCount} vocabulary items, and " +
-                        "${outcome.summary.weeklyDigestCount} weekly digests. " +
+                    "Restored $count $label (${outcome.summary.completedQuizCount} completed). " +
                         "Your existing API key was kept unchanged.",
                 tone = FeedbackTone.SUCCESS,
             )

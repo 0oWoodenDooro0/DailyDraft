@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,7 +32,6 @@ internal fun DataAndBackupCard(
     uiState: SettingsUiState,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
-    onExportDiaryTextClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -43,11 +41,11 @@ internal fun DataAndBackupCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsCardHeader(icon = Icons.Outlined.Backup, title = "Data & Backup")
+            SettingsCardHeader(icon = Icons.Outlined.Backup, title = "Local Backup")
             Text(
                 text =
-                    "Export all entries, reviews, vocabulary, weekly digests, and preferences as JSON, " +
-                        "or save your diary as plain text. Your Gemini API key is never included in backups.",
+                    "Export all daily IELTS quizzes, quiz preferences, and reminder settings as JSON. " +
+                        "Your Gemini API key is never included in backups.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -56,7 +54,6 @@ internal fun DataAndBackupCard(
                 enabled = !uiState.isBackupBusy,
                 onExportBackupClick = onExportBackupClick,
                 onRestoreBackupClick = onRestoreBackupClick,
-                onExportDiaryTextClick = onExportDiaryTextClick,
             )
 
             if (uiState.isBackupBusy) {
@@ -88,7 +85,6 @@ private fun BackupActionButtons(
     enabled: Boolean,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
-    onExportDiaryTextClick: () -> Unit,
 ) {
     Button(
         onClick = onExportBackupClick,
@@ -117,20 +113,6 @@ private fun BackupActionButtons(
         Spacer(modifier = Modifier.width(8.dp))
         Text(text = "Restore from Backup (.json)")
     }
-
-    OutlinedButton(
-        onClick = onExportDiaryTextClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Description,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text = "Export Diary as Text (.txt)")
-    }
 }
 
 @Composable
@@ -158,21 +140,19 @@ internal fun RestoreConfirmationDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(text = "Diary entries: ${summary.entryCount}", style = MaterialTheme.typography.bodySmall)
-                        Text(text = "Reviews: ${summary.reviewCount}", style = MaterialTheme.typography.bodySmall)
                         Text(
-                            text = "Vocabulary items: ${summary.vocabularyCount}",
+                            text = "Daily quizzes: ${summary.dailyQuizCount}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            text = "Weekly digests: ${summary.weeklyDigestCount}",
+                            text = "Completed quizzes: ${summary.completedQuizCount}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
                 Text(
                     text =
-                        "All existing local data will be replaced atomically. " +
+                        "All existing quiz data will be replaced atomically. " +
                             "Your Gemini API key is NOT included in backups and will remain unchanged on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
