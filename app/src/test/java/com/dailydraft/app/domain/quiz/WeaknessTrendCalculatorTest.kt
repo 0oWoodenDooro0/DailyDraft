@@ -349,6 +349,33 @@ class WeaknessTrendCalculatorTest {
         assertEquals(listOf("Grammar", "Translation"), WeaknessTrendCalculator.primaryWeaknessLabelsForQuiz(legacyDay1))
     }
 
+    @Test
+    fun passTranslationWithMinorWeakFocusAreasIsExcludedFromPriorityWeaknesses() {
+        val passWithMinorNote =
+            completedQuiz(
+                dateKey = "2027-01-05",
+                correctCount = 10,
+                verdict = null,
+            ).copy(
+                translationEvaluation =
+                    sampleEval(
+                        verdict = TranslationVerdict.PASS,
+                        weakFocusAreas = listOf(FocusArea.NATURAL_ACADEMIC_PHRASING),
+                    ),
+            )
+
+        val daily = WeaknessTrendCalculator.calculateDailyResult(passWithMinorNote, listOf(passWithMinorNote))
+        val trend = WeaknessTrendCalculator.calculateTrend(listOf(passWithMinorNote), TrendWindow.RECENT_7)
+
+        assertTrue(daily.isPerfectScore)
+        assertFalse(daily.hasWeaknesses)
+        assertEquals(100, trend.pillarTrends.first { it.pillar == SkillPillar.TRANSLATION }.accuracyPercent)
+        assertTrue(
+            "Expected no priority weaknesses for a PASS translation, got ${trend.priorityWeaknesses}",
+            trend.priorityWeaknesses.isEmpty(),
+        )
+    }
+
     private fun mcq(
         index: Int,
         category: QuestionCategory,

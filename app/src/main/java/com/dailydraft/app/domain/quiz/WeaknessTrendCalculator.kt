@@ -394,7 +394,10 @@ object WeaknessTrendCalculator {
     ): List<PriorityWeakness> {
         val total = evaluations.size
         return FocusArea.translationEntries.mapNotNull { focusArea ->
-            val missed = evaluations.count { focusArea in it.weakFocusAreas }
+            val missed =
+                evaluations.count { eval ->
+                    eval.verdict != TranslationVerdict.PASS && focusArea in eval.weakFocusAreas
+                }
             if (missed <= 0) return@mapNotNull null
             val accuracy = toPercentOrNull(total - missed, total) ?: return@mapNotNull null
             if (accuracy >= WEAKNESS_ACCURACY_THRESHOLD) return@mapNotNull null

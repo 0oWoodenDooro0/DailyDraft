@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +53,10 @@ import java.util.Locale
 
 private const val CHART_MID_GUIDE = 0.5f
 private const val CHART_TARGET_GUIDE = 0.75f
+private const val Y_AXIS_BIAS_100 = -1f
+private const val Y_AXIS_BIAS_75 = -0.5f
+private const val Y_AXIS_BIAS_50 = 0f
+private const val Y_AXIS_BIAS_0 = 1f
 private const val FULL_PERCENT = 100f
 private const val CHART_HEIGHT_DP = 148
 private const val BAR_HEIGHT_DP = 6
@@ -231,34 +236,35 @@ private fun DailyAccuracyChart(dailyPoints: List<DailyTrendPoint>) {
                 .semantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Box(
             modifier =
                 Modifier
                     .width(34.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 2.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.End,
+                    .fillMaxHeight(),
         ) {
             Text(
                 text = "100%",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 1f, verticalBias = Y_AXIS_BIAS_100)),
             )
             Text(
                 text = "75%",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 1f, verticalBias = Y_AXIS_BIAS_75)),
             )
             Text(
                 text = "50%",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 1f, verticalBias = Y_AXIS_BIAS_50)),
             )
             Text(
                 text = "0%",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 1f, verticalBias = Y_AXIS_BIAS_0)),
             )
         }
         Canvas(
